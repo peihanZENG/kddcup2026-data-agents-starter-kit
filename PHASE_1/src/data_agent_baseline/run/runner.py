@@ -72,12 +72,12 @@ def build_model_adapter(config: AppConfig):
 
 
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _write_csv(path: Path, columns: list[str], rows: list[list[Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as handle:
+    with path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.writer(handle)
         writer.writerow(columns)
         for row in rows:
@@ -109,8 +109,11 @@ def _run_single_task_core(
         tools=tools or create_default_tool_registry(),
         config=ReActAgentConfig(max_steps=config.agent.max_steps),
     )
-    run_result = agent.run(task)
-    return run_result.to_dict()
+    offset = len(getattr(agent.model, "usage", []))
+    payload = agent.run(task).to_dict()
+    if isinstance(agent.model, OpenAIModelAdapter):
+        payload["usage"] = agent.model.usage[offset:]
+    return payload
 
 
 def _run_single_task_in_subprocess(task_id: str, config: AppConfig, queue: multiprocessing.Queue[Any]) -> None:
@@ -214,7 +217,11 @@ def run_single_task(
     else:
         run_result = _run_single_task_core(task_id=task_id, config=config, model=model, tools=tools)
     run_result["e2e_elapsed_seconds"] = round(perf_counter() - started_at, 3)
-    return _write_task_outputs(task_id, run_output_dir, run_result)
+    artifacts = _write_task_outputs(task_id, run_output_dir, run_result)
+    _write_json(artifacts.task_output_dir / "timing.json", {
+        "wall_seconds": round(perf_counter() - started_at, 3),
+    })
+    return artifacts
 
 
 def run_benchmark(
@@ -242,16 +249,14 @@ def run_benchmark(
 
     task_artifacts: list[TaskRunArtifacts]
     if effective_workers == 1:
-        shared_model = model or build_model_adapter(config)
-        shared_tools = tools or create_default_tool_registry()
         task_artifacts = []
         for task_id in task_ids:
             artifact = run_single_task(
                 task_id=task_id,
                 config=config,
                 run_output_dir=run_output_dir,
-                model=shared_model,
-                tools=shared_tools,
+                model=model,
+                tools=tools,
             )
             task_artifacts.append(artifact)
             if progress_callback is not None:
