@@ -14,6 +14,7 @@ from data_agent_baseline.agents.prompt import (
 )
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
+from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.benchmark.schema import PublicTask
 from data_agent_baseline.tools.catalog import catalog
 from data_agent_baseline.tools.query import relations
@@ -117,12 +118,17 @@ class ReActAgent:
             raw_response = self.model.complete(self._build_messages(task, state))
             try:
                 model_step = parse_model_step(raw_response)
-                tool_result = self.tools.execute(task, model_step.action, model_step.action_input)
+                payload = model_step.action_input
+                if model_step.action == "answer":
+                    payload = resolve_answer(payload, state.steps)
+                tool_result = self.tools.execute(task, model_step.action, payload)
                 observation = {
                     "ok": tool_result.ok,
                     "tool": model_step.action,
                     "content": tool_result.content,
                 }
+                if model_step.action in {"query_data", "execute_context_sql"}:
+                    observation["source_step"] = step_index
                 step_record = StepRecord(
                     step_index=step_index,
                     thought=model_step.thought,

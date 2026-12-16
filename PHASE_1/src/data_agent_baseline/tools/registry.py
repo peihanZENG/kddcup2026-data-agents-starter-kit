@@ -150,7 +150,8 @@ def create_default_tool_registry() -> ToolRegistry:
         ),
         "answer": ToolSpec(
             name="answer",
-            description="Submit the final answer table. This is the only valid terminating action.",
+            description="Submit a complete SQL source_step (optional columns in requested order) "
+                        "or a literal table. Only terminating action.",
             input_schema={
                 "columns": ["column_name"],
                 "rows": [["value_1"]],

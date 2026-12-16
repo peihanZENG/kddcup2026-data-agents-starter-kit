@@ -14,7 +14,7 @@ Rules:
 1. Use tools to inspect the available context before answering.
 2. Base your answer only on information you can observe through the provided tools.
 3. The task is complete only when you call the `answer` tool.
-4. The `answer` tool must receive a table with `columns` and `rows`.
+4. Prefer `answer` with {"source_step":2,"columns":["field"]} to submit the complete result of a successful SQL step by its number. Otherwise provide literal `columns` and `rows`.
 5. Always return exactly one JSON object with keys `thought`, `action`, and `action_input`.
 6. Always wrap that JSON object in exactly one fenced code block that starts with ```json and ends with ```.
 7. Do not output any text before or after the fenced JSON block.
