@@ -10,7 +10,7 @@
 
 </div>
 
-> 面向 KDD Cup 2026 DataAgent-Bench 挑战的官方 starter kit。仓库默认读取 `data/public/input/`，并为后续评测生成预测结果。
+> 本分支在官方 Phase 1 starter kit 上增加数据目录、DuckDB 跨源查询、工具路由、历史压缩和长表引用。版本选择、失败实验和运行编号见 [开发记录](DEVELOPMENT.md)。
 
 ## Overview
 
@@ -44,11 +44,14 @@
    uv run dabench status --config configs/react_baseline.example.yaml
    ```
 
-5. 运行 baseline：
+5. 将示例复制为 `configs/react_baseline.local.yaml`，仅在本机填写模型地址和密钥。复现实验时设 `agent.model` 为 `qwen3.5-35b-a3b`，`run.max_workers` 为 1，`run.run_id` 留空，保持温度 0、16 步和 600 秒。Windows 下的进程级直连配置见开发记录。运行环境应隔离敏感文件，原有 Python 工具会执行模型生成的代码，工作目录本身不提供访问隔离。
 
    ```bash
-   uv run dabench run-benchmark --config configs/react_baseline.example.yaml
+   uv run python -m unittest discover -s experiments -v
+   uv run dabench run-benchmark --config configs/react_baseline.local.yaml
    ```
+
+6. 仅在公开集运行结束后，执行 `uv run python experiments/evaluate.py artifacts/runs/<run_id>`。加 `--against artifacts/runs/<base_id>` 可比较逐题得失。评测结果位于该目录的 `evaluation.json`。提交率和严格匹配率均为本地诊断指标。
 
 ## 数据集
 
@@ -137,11 +140,12 @@ uv run dabench <command> --config PATH [options]
 | `list_context` | 列出 `context/` 下的文件和目录。 | `max_depth` |
 | `read_csv` | 读取 CSV 预览。 | `path`、`max_rows` |
 | `read_json` | 读取 JSON 预览。 | `path`、`max_chars` |
-| `read_doc` | 读取文本文档预览。 | `path`、`max_chars` |
+| `read_doc` | 预览文档或检索关键词片段。 | `path`、`max_chars`、可选 `query` |
+| `query_data` | 按目录表名在 DuckDB 中连接 CSV、JSON 和 SQLite。CSV 字段按字符串读取。 | `sql`、`limit` |
 | `inspect_sqlite_schema` | 查看 SQLite / DB 文件中的表结构。 | `path` |
 | `execute_context_sql` | 对 `context/` 内 SQLite / DB 文件执行只读 SQL。 | `path`、`sql`、`limit` |
 | `execute_python` | 在任务 `context/` 目录内执行任意 Python 代码。 | `code` |
-| `answer` | 提交最终答案表格并结束当前任务。 | `columns`、`rows` |
+| `answer` | 提交表格或引用未截断的查询结果。 | `columns` 和 `rows`，或 `source_step` 和可选 `columns` |
 
 所有文件路径都必须是相对于任务 `context/` 目录的相对路径。
 
@@ -149,7 +153,8 @@ uv run dabench <command> --config PATH [options]
 
 每个任务运行后可能生成：
 
-- `trace.json`
+- `trace.json`（动作、观察及可用的模型用量）
+- `timing.json`（含落盘的单题耗时）
 - `prediction.csv`
 
 单任务产物路径：

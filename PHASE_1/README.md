@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 </div>
 
-> Official starter kit for the KDD Cup 2026 DataAgent-Bench challenge. The repository reads tasks from `data/public/input/` and writes predictions for downstream evaluation.
+> This Phase 1 fork adds a source inventory, cross-source DuckDB queries, tool routing, bounded history and SQL result references. See the [experiment log](DEVELOPMENT.md) for versions, failures and run IDs.
 
 ## Overview
 
@@ -44,11 +44,14 @@ English | [中文](README.zh.md)
    uv run dabench status --config configs/react_baseline.example.yaml
    ```
 
-5. Run the baseline:
+5. Copy the example to `configs/react_baseline.local.yaml` and enter the endpoint and key locally. To reproduce these runs use `qwen3.5-35b-a3b`, temperature 0, 16 steps, one worker and a 600-second task timeout. Leave `run.run_id` empty. The Python tool runs generated code with the process user's permissions. Use an isolated environment without access to sensitive files.
 
    ```bash
-   uv run dabench run-benchmark --config configs/react_baseline.example.yaml
+   uv run python -m unittest discover -s experiments -v
+   uv run dabench run-benchmark --config configs/react_baseline.local.yaml
    ```
+
+6. After a public run finishes, use `uv run python experiments/evaluate.py artifacts/runs/<run_id>`. Append `--against artifacts/runs/<base_id>` for paired changes. The local diagnostics are saved to `evaluation.json` under the run directory.
 
 ## Dataset
 
@@ -137,11 +140,12 @@ The baseline exposes these tools to the model:
 | `list_context` | List files and directories under `context/`. | `max_depth` |
 | `read_csv` | Read a CSV preview. | `path`, `max_rows` |
 | `read_json` | Read a JSON preview. | `path`, `max_chars` |
-| `read_doc` | Read a text document preview. | `path`, `max_chars` |
+| `read_doc` | Preview a document or find keyword matches. | `path`, `max_chars`, optional `query` |
+| `query_data` | Query CSV, JSON and SQLite tables together in DuckDB. CSV fields are strings. | `sql`, `limit` |
 | `inspect_sqlite_schema` | Inspect tables in a SQLite / DB file. | `path` |
 | `execute_context_sql` | Execute read-only SQL against a SQLite / DB file in `context/`. | `path`, `sql`, `limit` |
 | `execute_python` | Execute arbitrary Python code inside the task `context/` directory. | `code` |
-| `answer` | Submit the final answer table and terminate the task. | `columns`, `rows` |
+| `answer` | Submit a table or project a complete stored SQL result. | `columns`, `rows` or `source_step` with optional `columns` |
 
 All file paths passed to tools must be relative to the task `context/` directory.
 
@@ -149,7 +153,8 @@ All file paths passed to tools must be relative to the task `context/` directory
 
 Each successful task run may produce:
 
-- `trace.json`
+- `trace.json` with actions, observations and available model usage
+- `timing.json` with task duration including output writes
 - `prediction.csv`
 
 Per-task outputs are written to:
