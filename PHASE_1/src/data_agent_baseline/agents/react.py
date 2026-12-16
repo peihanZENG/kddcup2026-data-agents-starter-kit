@@ -16,6 +16,7 @@ from data_agent_baseline.agents.prompt import (
 )
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
+from data_agent_baseline.agents import rescue
 from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
@@ -118,6 +119,7 @@ class ReActAgent:
     def run(self, task: PublicTask) -> AgentRunResult:
         state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
         state.inventory += guidance(task.question)
+        rescue_start = None
         for step_index in range(1, self.config.max_steps + 1):
             agreed = agreed_records(task.question, state.steps)
             if agreed and "answer" in self.tools.handlers:
@@ -131,10 +133,23 @@ class ReActAgent:
                     state.answer = result.answer
                     break
                 continue
-            raw_response = self.model.complete(self._build_messages(task, state))
+            if rescue_start is None and rescue.stalled(task, state.steps):
+                rescue_start = len(state.steps)
+                context = rescue.facts_context(task)
+            messages = (self._build_messages(task, state) if rescue_start is None else
+                        rescue.decision_messages(task, state, context, rescue_start))
+            raw_response = self.model.complete(messages)
             try:
                 model_step = parse_model_step(raw_response)
                 payload = model_step.action_input
+                if rescue_start is not None:
+                    payload = rescue.validate(model_step, state.steps, rescue_start)
+                    if model_step.action == "missing_evidence":
+                        state.failure_reason = "Missing evidence: " + payload["reason"][:400]
+                        state.steps.append(StepRecord(
+                            step_index, "", model_step.action, payload, raw_response,
+                            {"ok": True, "rescue": True, "content": payload}, True))
+                        break
                 precision_restored = False
                 if model_step.action == "answer":
                     payload = resolve_answer(payload, state.steps)
@@ -142,7 +157,7 @@ class ReActAgent:
                         checked = precision_fix(task.question, payload, state.steps)
                         precision_restored = checked is not payload
                         payload = checked
-                    if step_index <= self.config.max_steps - 4:
+                    if rescue_start is None and step_index <= self.config.max_steps - 4:
                         feedback = review(task.question, payload, state.steps)
                         if feedback:
                             state.steps.append(review_step(step_index, raw_response, feedback))
@@ -155,13 +170,15 @@ class ReActAgent:
                 }
                 if precision_restored:
                     observation["precision_restored"] = True
+                if rescue_start is not None:
+                    observation["rescue"] = True
                 if model_step.action in {"query_data", "execute_context_sql"}:
                     observation = query_observation(observation, step_index)
                 step_record = StepRecord(
                     step_index=step_index,
                     thought=model_step.thought,
                     action=model_step.action,
-                    action_input=model_step.action_input,
+                    action_input=payload if model_step.action == "query_data" else model_step.action_input,
                     raw_response=raw_response,
                     observation=observation,
                     ok=tool_result.ok,
