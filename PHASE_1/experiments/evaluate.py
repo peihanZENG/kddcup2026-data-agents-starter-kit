@@ -78,6 +78,9 @@ def analyze(task, run, dataset):
         "wall": read_json(timing)["wall_seconds"] if timing.exists() else None,
         "internal": trace["e2e_elapsed_seconds"],
         "steps": len(steps),
+        "reviews": sum(s["action"] == "review_answer" for s in steps),
+        "precision_restored": sum(bool(s["observation"].get("precision_restored"))
+                                  for s in steps),
         "errors": sum(not s["ok"] for s in steps),
         "repeated": len(actions) - len(set(actions)),
         "wrong_table": sum("no such table" in str(s["observation"]).lower()
@@ -96,6 +99,7 @@ def summarize(rows):
     result = {"n": len(rows), "status": dict(Counter(r["status"] for r in rows))}
     for key in ("valid", "exact", "unordered", "values", "header", "row_count", "steps",
                 "errors", "repeated", "wrong_table", "wrong_file", "parse_errors",
+                "reviews", "precision_restored",
                 "prompt_tokens", "completion_tokens",
                 "retries", "before_query", "wall", "internal"):
         values = sorted(r[key] for r in rows if r[key] is not None)
@@ -130,6 +134,8 @@ def main():
     selection.add_argument("--dev", action="store_true")
     selection.add_argument("--documents", action="store_true")
     selection.add_argument("--panel", choices=PANELS)
+    selection.add_argument("--remaining", action="store_true",
+                           help="Exclude both phase-two development panels")
     args = parser.parse_args()
     tasks = DEV if args.dev else sorted(
         (p.name for p in (args.dataset / "input").glob("task_*") if p.is_dir()),
@@ -139,6 +145,9 @@ def main():
         tasks = DOCUMENTS
     if args.panel:
         tasks = PANELS[args.panel]
+    if args.remaining:
+        selected = set().union(*PANELS.values())
+        tasks = [task for task in tasks if task not in selected]
     data = report(args.run, args.dataset, tasks)
     if args.against:
         other = report(args.against, args.dataset, tasks)
@@ -154,6 +163,8 @@ def main():
         path = args.run / "documents.json"
     if args.panel:
         path = args.run / (args.panel + ".json")
+    if args.remaining:
+        path = args.run / "remaining.json"
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in data.items() if k not in {"tasks", "levels"}}))
 

@@ -53,6 +53,21 @@
 
 6. 仅在公开集运行结束后，执行 `uv run python experiments/evaluate.py artifacts/runs/<run_id>`。加 `--against artifacts/runs/<base_id>` 可比较逐题得失。评测结果位于该目录的 `evaluation.json`。提交率和严格匹配率均为本地诊断指标。
 
+## 文档查询与答案复核
+
+除 `knowledge.md` 外，文档会在当前题的 DuckDB 查询中生成关系。用文件主名查实体表，发生名称冲突时以目录里显示的别名为准。举例来说，两份文件都含有编号时，先检查是否代表同一类对象，再用 `entity_id` 连接。不要将多次观测直接当作多个实体计数。
+
+| 表 | 粒度及用途 |
+| --- | --- |
+| `doc_lines` | 每条原文带来源、行号、候选主标识和关联标识。无标识的正文也可查。 |
+| `doc_entities` | 每个文件中的每个实体对应一条合并原文。 |
+| `doc_facts` | 每个候选属性值保留来源、行号和修订线索。重复测量应在这里核查。 |
+| `doc_records` | 按来源和实体聚合属性。多个不同候选值在汇总中留空。 |
+
+这些标识和属性是规则推断，覆盖数量不能证明含义正确。对高风险候选表，Agent 最多追加一次语义复核，计入步数限制。轨迹中可以检查 `review_answer` 和 `precision_restored`。
+
+运行 `uv run python experiments/run_dev.py <新运行名> --panel prose` 可单独复测文档题，结构化诊断题用 `--panel semantic`。在离线评测命令中附加相同参数。对完整运行可用 `--remaining` 分析两个面板之外的题目。
+
 ## 数据集
 
 公开 demo 数据集默认位于 `data/public/input/`。每个任务目录结构如下：

@@ -53,6 +53,12 @@ English | [中文](README.zh.md)
 
 6. After a public run finishes, use `uv run python experiments/evaluate.py artifacts/runs/<run_id>`. Append `--against artifacts/runs/<base_id>` for paired changes. The local diagnostics are saved to `evaluation.json` under the run directory.
 
+## Document evidence and answer review
+
+For documents other than `knowledge.md`, use the relation names shown in the inventory. In DuckDB, `doc_lines` retains source lines and candidate IDs, `doc_entities` groups passages by source and ID, and `doc_facts` preserves extracted observations with line numbers and revision cues. The `doc_records` view leaves conflicting attributes null. Check the original passage and the meaning of shared IDs before joining. Repeated measurements may represent the same entity.
+
+The agent may request one additional check of a risky answer within the step budget. Inspect `review_answer` and `precision_restored` in the local trace. Use `uv run python experiments/run_dev.py <new_id> --panel prose` for document tasks or `--panel semantic` for structured diagnostics. Pass the same panel option to the offline evaluator. Use `--remaining` with a full run to exclude both panels.
+
 ## Dataset
 
 The public demo dataset lives under `data/public/input/`. Each task directory follows this structure:
