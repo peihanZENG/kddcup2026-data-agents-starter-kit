@@ -10,6 +10,7 @@ from statistics import median
 DEV = [f"task_{i}" for i in (11, 19, 169, 269, 350, 418)]
 DOCUMENTS = [f"task_{i}" for i in (344, 352, 379, 396, 418, 420)]
 PANELS = {
+    "long": [f"task_{i}" for i in (22, 38, 180, 199, 214, 418)],
     "prose": [f"task_{i}" for i in (330, 344, 349, 350, 352, 355, 379, 396, 408, 415, 418, 420)],
     "semantic": [f"task_{i}" for i in (19, 25, 38, 75, 86, 173, 194, 199, 243, 249, 269, 303)],
 }
@@ -146,7 +147,7 @@ def main():
     if args.panel:
         tasks = PANELS[args.panel]
     if args.remaining:
-        selected = set().union(*PANELS.values())
+        selected = set(PANELS["prose"]) | set(PANELS["semantic"])
         tasks = [task for task in tasks if task not in selected]
     data = report(args.run, args.dataset, tasks)
     if args.against:

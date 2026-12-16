@@ -74,6 +74,26 @@ def query_observation(observation, step_index):
 
 
 def build_observation_prompt(observation: dict[str, object]) -> str:
+    payload = observation.get("content")
+    if (observation.get("tool") in {"query_data", "execute_context_sql"}
+            and isinstance(payload, dict) and payload.get("row_count", 0) > 50):
+        sample = {**payload, "rows": payload["rows"][:4], "sample_only": True}
+        if payload["truncated"]:
+            observation = {**observation, "content": sample,
+                           "warning": "Incomplete table. Aggregate or filter at source. "
+                                      "Never submit this sample as a complete result."}
+        else:
+            observation = {
+                **observation,
+                "answer_option": "Complete local result, showing four rows only. If final, use "
+                                 "the action below with only requested columns. Do not copy rows "
+                                 "or include a rows key. For a list of entities without named "
+                                 "fields select their identifier only.",
+                "submit": {"action": "answer",
+                           "action_input": {"source_step": observation["source_step"],
+                                            "columns": payload["columns"]}},
+                "content": sample,
+            }
     rendered = json.dumps(observation, ensure_ascii=False, separators=(",", ":"))
     if len(rendered) > 4500:
         rendered = rendered[:4500] + "\n[truncated preview: use full source for computation]"

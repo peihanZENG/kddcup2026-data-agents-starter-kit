@@ -42,7 +42,7 @@ def _strip_json_fence(raw_response: str) -> str:
 def _load_single_json_object(text: str) -> dict[str, object]:
     payload, end = json.JSONDecoder().raw_decode(text)
     remainder = text[end:].strip()
-    if remainder:
+    if remainder and remainder != "}":
         cleaned_remainder = re.sub(r"(?:\\[nrt])+", "", remainder).strip()
         if cleaned_remainder:
             raise ValueError("Model response must contain only one JSON object.")

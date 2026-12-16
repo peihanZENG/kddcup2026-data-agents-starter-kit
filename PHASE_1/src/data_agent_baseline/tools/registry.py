@@ -84,7 +84,8 @@ def _execute_python(task: PublicTask, action_input: dict[str, Any]) -> ToolExecu
 
 
 def _query_data(task, action_input):
-    result = query_data(task, str(action_input["sql"]), int(action_input.get("limit", 50)))
+    # Keep a complete table locally when possible. Only a sample enters the prompt.
+    result = query_data(task, str(action_input["sql"]), int(action_input.get("limit", 500)))
     return ToolExecutionResult(ok=True, content=result)
 
 
