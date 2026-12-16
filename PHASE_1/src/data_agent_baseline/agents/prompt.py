@@ -28,9 +28,9 @@ Example response when you need to inspect the context:
 {"thought":"I should inspect the available files first.","action":"list_context","action_input":{"max_depth":4}}
 ```
 
-Example response when you have the final answer:
+Example when SQL result source_step 3 contains the requested column. Submit its rows directly:
 ```json
-{"thought":"I have the final result table.","action":"answer","action_input":{"columns":["average_long_shots"],"rows":[["63.5"]]}}
+{"thought":"Use all rows of the verified query.","action":"answer","action_input":{"source_step":3,"columns":["average_long_shots"]}}
 ```
 """.strip()
 

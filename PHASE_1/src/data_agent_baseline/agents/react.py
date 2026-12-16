@@ -128,7 +128,7 @@ class ReActAgent:
                     "content": tool_result.content,
                 }
                 if model_step.action in {"query_data", "execute_context_sql"}:
-                    observation["source_step"] = step_index
+                    observation = {"source_step": step_index, **observation}
                 step_record = StepRecord(
                     step_index=step_index,
                     thought=model_step.thought,

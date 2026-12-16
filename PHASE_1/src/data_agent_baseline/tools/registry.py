@@ -153,8 +153,8 @@ def create_default_tool_registry() -> ToolRegistry:
             description="Submit a complete SQL source_step (optional columns in requested order) "
                         "or a literal table. Only terminating action.",
             input_schema={
-                "columns": ["column_name"],
-                "rows": [["value_1"]],
+                "source_step": "integer from SQL observation, omit for literal rows",
+                "columns": ["exact_column_name"],
             },
         ),
         "execute_context_sql": ToolSpec(
