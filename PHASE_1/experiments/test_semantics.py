@@ -39,6 +39,8 @@ class SemanticTest(TestCase):
         self.assertFalse(guidance("What is the city?"))
         self.assertNotIn("No ROUND", guidance("Average rounded to two decimals"))
         self.assertIn("No ROUND", guidance("Average price?"))
+        self.assertIn("DOUBLE", review("Percentage sold?", {"columns": ["p"], "rows": [[22]]},
+                                       [query("SELECT 100 * 2::FLOAT / 9", 22)]))
 
 
 class ReviewLoopTest(ContextFixture):

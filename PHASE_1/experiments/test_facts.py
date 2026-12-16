@@ -26,6 +26,10 @@ class FactTest(TestCase):
         self.assertEqual(records[0]["birth_year"], 1970)
         self.assertNotIn("creatinine", attributes(self.row("Creatinine unknown.")))
 
+    def test_placeholder(self):
+        row = self.row("The placeholder height is 0.0. Estimates suggest 178 cm.")
+        self.assertNotIn("height_cm", attributes(row))
+
     def test_classification(self):
         row = self.row("Non-carcinogenic. Later corrected to positive.")
         self.assertEqual(attributes(row)["label"], "+")

@@ -40,6 +40,14 @@ def attributes(row):
         return {}
     result = {}
     for field, pattern in CUES.items():
+        # Do not substitute narrative estimates for explicitly missing registry values.
+        if field in {"height_cm", "weight_kg"} and re.search(
+            r"\b(?:placeholder|not available|NaN|unrecorded)\b", text, re.I
+        ):
+            metric = field.split("_")[0]
+            if re.search(rf"\b{metric}\b[^.;]{{0,50}}\b(?:NaN|not available|0\.0)\b"
+                         rf"|\bplaceholder\b[^.;]{{0,65}}\b{metric}\b", text, re.I):
+                continue
         values = re.findall(pattern, text, flags=re.I)
         if values:
             result[field] = select_value(values, text)
@@ -82,7 +90,7 @@ def attributes(row):
         result["status"] = select_value(statuses, text)
         if not statuses and re.search(r"\bunrestricted (?:play|standing)\b", text, re.I):
             result["status"] = "Unrestricted"
-        formats = re.findall(r"\b([A-Z][a-zA-Z]+)\s+(?:format|ruleset|environment|events|ecosystem)\b", text)
+        formats = re.findall(r"\b([A-Z][a-zA-Z]+)\s+(?:format|ruleset|environment|events|ecosystem|play)\b", text)
         formats += re.findall(r"\bformat (?:known as |of )?([A-Z][a-zA-Z]+)\b", text)
         result["format"] = select_value(formats, text)
     if (row.entity_id.startswith("rec") and "event_status" not in text

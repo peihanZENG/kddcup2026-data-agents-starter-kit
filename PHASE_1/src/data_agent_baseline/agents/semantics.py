@@ -20,7 +20,9 @@ def guidance(question: str) -> str:
                      "and units. Count distinct entities before a join multiplies rows. "
                      "For ownership use the actual actor key, not other people's actions on their items.")
         if not PRECISION.search(question):
-            rules.append("Keep full numeric precision. No ROUND or display formatting.")
+            rules.append("Keep full numeric precision. No ROUND or display formatting. "
+                         "Use DOUBLE instead of DuckDB FLOAT (32-bit). "
+                         "For percentages multiply by 100.0 before dividing.")
     if EXTREME.search(question):
         rules.append("Separate the ranking metric from the requested output. Return the requested "
                      "entity or field alone unless the metric is explicitly requested. Check ties.")
@@ -113,8 +115,8 @@ def review(question, payload, steps):
     ):
         reasons.append("Check for an invented role or position filter.")
     if RATIO.search(question) and not PRECISION.search(question):
-        if re.search(r"\bround\s*\(", sql, re.I):
-            reasons.append("Recompute with no rounding and preserve the raw value.")
+        if re.search(r"\bround\s*\(|\bas\s+(float|real)\b|::(?:float|real)\b", sql, re.I):
+            reasons.append("Recompute in DOUBLE precision with no rounding and preserve the raw value.")
         if not re.search(r"/|\bavg\s*\(", sql, re.I):
             reasons.append("Check the denominator, units and join grain. Verify the final "
                            "arithmetic with a query rather than mental calculation.")

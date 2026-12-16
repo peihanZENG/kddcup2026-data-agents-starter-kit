@@ -64,8 +64,9 @@ def passages(task):
                     yield Passage(source, number, *keys(line), line)
 
 
-def evidence_hint(task, aliases):
+def evidence_hint(task, aliases, schemas):
     from data_agent_baseline.tools.facts import extract
+    from data_agent_baseline.tools.links import join_hints
 
     rows = list(passages(task))
     if not rows:
@@ -87,6 +88,7 @@ def evidence_hint(task, aliases):
         "doc_lines(source,line_no,entity_id,linked_id,passage) includes ungrouped prose. "
         "doc_facts(source,entity_id,line_no,attribute,value,revision_cue) retains repeated "
         "measurements as strings. Join across files by verified IDs. Preserve full precision."
+        + join_hints(rows, records, aliases, schemas)
     )
 
 

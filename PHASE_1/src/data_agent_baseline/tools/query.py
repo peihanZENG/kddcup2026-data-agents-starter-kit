@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from data_agent_baseline.tools.catalog import DATABASES, files, sample, tables
-from data_agent_baseline.tools.evidence import documents, register_documents
+from data_agent_baseline.tools.evidence import documents, register_documents, evidence_hint
 
 
 def sources(task):
@@ -55,6 +55,18 @@ def relations(task):
     if not pairs:
         return ""
     return "\nFull tables in query_data (DuckDB): " + ", ".join(pairs)[:1500]
+
+
+def describe_documents(task):
+    import csv
+
+    schemas = {}
+    for name, _, path, _, fields in sources(task):
+        try:
+            schemas[name] = [c for c, _ in fields] if fields else list(sample(path)[1])
+        except (ValueError, OSError, csv.Error, StopIteration):
+            continue
+    return evidence_hint(task, document_aliases(task), schemas)
 
 
 def quoted(identifier):
