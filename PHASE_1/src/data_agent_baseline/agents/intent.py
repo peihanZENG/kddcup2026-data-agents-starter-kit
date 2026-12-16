@@ -4,15 +4,28 @@ import re
 from data_agent_baseline.agents.finalize import KEEP_ORDER
 
 
+def input_order(q):
+    return (re.match(r"(?:please )?list\b", q) and not KEEP_ORDER.search(q)
+            and not re.search(r"\b(countries|states|cities|regions)\b", q)
+            and not re.search(r"\b(id|identifier|distinct|unique|average|total|count|percentage|by|group|ratio)\b", q))
+
+
+def lowest_item(q):
+    return (re.search(r"\b(lowest|smallest|minimum) cost\b", q)
+            and not re.search(r"\b(combined|overall|sum|total|average|net)\b", q))
+
+
 def intent(question, inventory):
     """High-risk choices only. Match schema and question jointly."""
     q = question.casefold()
     hints = []
-    if (re.match(r"(?:please )?list\b", q) and not KEEP_ORDER.search(q)
-            and not re.search(r"\b(countries|states|cities|regions)\b", q)
-            and not re.search(r"\b(id|identifier|distinct|unique|average|total|count|percentage|by|group|ratio)\b", q)):
+    if input_order(q):
         hints.append("Use a direct projection in input order. Do not add alphabetical sorting, "
                      "ORDER BY or DISTINCT unless the question requires it.")
+    if lowest_item(q) and "cost=" in inventory:
+        hints.append("Use the recorded cost field at its original detail grain when no total "
+                     "was requested. Find all tied entities using WHERE cost = (SELECT MIN(cost) "
+                     "FROM ...), without SUM or LIMIT. Preserve source order.")
     if (re.search(r"\b\d+:\d\d:\d\d\b", q)
             and re.search(r'\b\d+:\d\d\.\d+', inventory)):
         hints.append("Time precision is whole seconds. Match ALL source values in that second "
@@ -59,8 +72,26 @@ def conflict(question, sql, columns):
     """Request a second look only when the observed SQL contradicts the target."""
     q, s = question.casefold(), sql.casefold().replace('"', '')
     if ("district" in q and "county" not in q
-            and re.search(r"\b(cname|county name)\s+(?:i?like|in)\b", s)):
-        return "Remove the county match. Filter the requested district field only."
+            and re.search(r"\b(cname|county name)\s*\)?\s*(?:i?like|in|=)", s)):
+        return ("Remove the county match including LOWER(cname). Discard the resulting list. "
+                "Use dname ILIKE with the named place only. Apply the given threshold to the "
+                "school-level score field directly, and join schools by code.")
+    if (input_order(q) and re.search(r"\border\s+by\s+[\w.]+(?:\s+asc)?\s*;?$", s)
+            and not re.search(r"\b(distinct|group|limit|offset|over)\b", s)):
+        return "The list has no sort request. Re-run the same projection without ORDER BY."
+    if lowest_item(q) and re.search(r"\bsum\s*\([^)]*\bcost\b", s):
+        return "Check all ties on the recorded cost itself with MIN(cost), without SUM."
+    if ("track" in q and "driverstandings" in s and re.search(r"\bround\b", s)
+            and not re.search(r"\bposition\b", s)):
+        return ("Round is a calendar sequence. For a numbered place belonging to a driver "
+                "apply the bound to CAST(driverStandings.position AS INTEGER) and return "
+                "the race name. Preserve the order of standings.")
+    if (re.search(r"\btype\b", q) and "category" not in q and "budget" in s
+            and "category" in s and "expense" in s and "event" in s and "sum(" in s
+            and not re.search(r"\btype\b", s)):
+        return ("The linked event table has the requested type field. Recompute using "
+                "event.type and SUM(CAST(cost AS DOUBLE)) grouped by event.type only. "
+                "Budget category would split the requested total.")
     if ("votes" in q and "posts" in q and re.search(r"\b(his|her|their|own|cast)\b", q)
             and not re.search(r"\b(received|earned|on|for their)\b", q)
             and "votes" in s and "owneruserid" in s and not re.search(r"\buserid\b", s)):

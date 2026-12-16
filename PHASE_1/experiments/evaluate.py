@@ -10,6 +10,7 @@ from statistics import median
 DEV = [f"task_{i}" for i in (11, 19, 169, 269, 350, 418)]
 DOCUMENTS = [f"task_{i}" for i in (344, 352, 379, 396, 418, 420)]
 PANELS = {
+    "scope": [f"task_{i}" for i in (25, 64, 86, 163, 199, 19, 80, 243)],
     "rescue": DOCUMENTS,
     "intent": [f"task_{i}" for i in (19, 64, 80, 86, 89, 163, 196, 199, 243, 259, 194, 249)],
     "long": [f"task_{i}" for i in (22, 38, 180, 199, 214, 418)],

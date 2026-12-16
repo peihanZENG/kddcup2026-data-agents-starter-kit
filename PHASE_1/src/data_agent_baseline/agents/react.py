@@ -18,7 +18,7 @@ from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
 from data_agent_baseline.agents.ordinal import ordinal_hint
-from data_agent_baseline.agents.intent import intent
+from data_agent_baseline.agents.intent import conflict, intent
 from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
@@ -179,6 +179,9 @@ class ReActAgent:
                     observation["rescue"] = True
                 if model_step.action in {"query_data", "execute_context_sql"}:
                     observation = query_observation(observation, step_index)
+                    warning = conflict(task.question, str(payload["sql"]), tool_result.content["columns"])
+                    if warning:
+                        observation = {"semantic_check": warning, **observation}
                 step_record = StepRecord(
                     step_index=step_index,
                     thought=model_step.thought,

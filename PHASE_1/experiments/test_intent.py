@@ -4,6 +4,16 @@ from data_agent_baseline.agents.intent import conflict, intent
 
 
 class IntentTest(TestCase):
+    def test_order_and_scope(self):
+        sql = "SELECT title FROM items ORDER BY title"
+        self.assertTrue(conflict("List titles.", sql, ["title"]))
+        self.assertFalse(conflict("List titles in ascending order.", sql, ["title"]))
+        self.assertFalse(conflict("List titles.", sql + " LIMIT 2", ["title"]))
+        self.assertTrue(conflict("Which district?", "LOWER(s.cname) LIKE 'a'", []))
+        self.assertFalse(conflict("Which district?", "LOWER(s.dname) LIKE 'a'", []))
+        self.assertFalse(intent("Which item has the lowest total cost?", "cost=7"))
+        self.assertIn("MIN(cost)", intent("Which item has the lowest cost?", "cost=7"))
+
     def test_own_actions(self):
         schema = "posts OwnerUserId:INTEGER votes UserId=2"
         question = "How many posts compared to their votes?"
