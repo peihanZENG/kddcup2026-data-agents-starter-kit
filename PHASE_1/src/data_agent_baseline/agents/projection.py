@@ -1,6 +1,8 @@
 """Drop only demonstrated filter fields from an otherwise explicit request."""
 import re
 
+from data_agent_baseline.agents.verified import verify
+
 REQUEST = re.compile(
     r"(?:please )?(?:identify|provide|write|return|give|list|what is|what are) "
     r"(?:the )?(?P<field>[a-z]+(?: [a-z]+){0,3}) of (?:the |each |a |an )?"
@@ -31,6 +33,9 @@ def field_indexes(field, names):
 def project(question, trace):
     if not trace.get("succeeded") or "projection" in trace:
         return trace
+    checked = verify(question, trace)
+    if checked is not trace:
+        return checked
     answer = trace["answer"]
     columns, rows = answer["columns"], answer["rows"]
     if len(columns) < 2 or not rows or not all(isinstance(c, str) for c in columns):
@@ -63,6 +68,9 @@ def project(question, trace):
             continue
         # An exact subject label in a single-field request is an auxiliary column.
         if name == [subject, "name"] and not re.search(r"\b(?:name|and|or)\b", rest, re.I):
+            if trace.get("steps") and question.lower().strip().startswith("what is "):
+                # Only the evidence-checked path above may drop such a display name.
+                return trace
             continue
         # Require positive evidence that the entire column repeats a filter phrase.
         if name[-1:] == ["description"] and not re.search(r"\bdescription\b", rest, re.I):

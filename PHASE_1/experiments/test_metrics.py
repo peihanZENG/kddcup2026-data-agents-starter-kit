@@ -10,6 +10,18 @@ from evaluate import compare, report, summarize
 
 
 class MetricsTest(unittest.TestCase):
+    def test_unordered_values(self):
+        gold = [("x",), ("2",), ("1",), ("2",)]
+        other = [("renamed",)] + sorted(gold[1:])
+        self.assertTrue(compare(other, gold)["unordered_values"])
+        self.assertFalse(compare(other, gold)["unordered"])
+        self.assertFalse(compare(other, gold)["values"])
+        self.assertFalse(compare(other[:-1], gold)["unordered_values"])
+        self.assertFalse(compare([("x", "y")], gold[:1])["unordered_values"])
+        self.assertFalse(compare([], gold)["nonempty"])
+        self.assertFalse(compare(gold[:1], gold)["nonempty"])
+        self.assertTrue(compare(other, gold)["nonempty"])
+
     def test_order_and_duplicates(self):
         table = [("x",), ("2",), ("1",), ("2",)]
         self.assertTrue(compare(table, table)["exact"])

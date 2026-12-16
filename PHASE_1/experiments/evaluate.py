@@ -33,12 +33,14 @@ def table(path):
 
 
 def compare(prediction, gold):
+    same_width = bool(prediction) and len(prediction[0]) == len(gold[0])
+    same_bag = same_width and Counter(prediction[1:]) == Counter(gold[1:])
     return {
+        "nonempty": len(prediction) > 1,
         "exact": prediction == gold,
-        "unordered": bool(prediction) and prediction[0] == gold[0]
-        and Counter(prediction[1:]) == Counter(gold[1:]),
-        "values": bool(prediction) and prediction[1:] == gold[1:]
-        and len(prediction[0]) == len(gold[0]),
+        "unordered": same_bag and prediction[0] == gold[0],
+        "values": same_width and prediction[1:] == gold[1:],
+        "unordered_values": same_bag,
         "header": bool(prediction) and prediction[0] == gold[0],
         "row_count": len(prediction) == len(gold),
     }
@@ -105,7 +107,8 @@ def analyze(task, run, dataset):
 
 def summarize(rows):
     result = {"n": len(rows), "status": dict(Counter(r["status"] for r in rows))}
-    for key in ("valid", "exact", "unordered", "values", "header", "row_count", "steps",
+    for key in ("valid", "nonempty", "exact", "unordered", "values", "unordered_values",
+                "header", "row_count", "steps",
                 "errors", "repeated", "wrong_table", "wrong_file", "parse_errors",
                 "reviews", "precision_restored", "programmatic",
                 "prompt_tokens", "completion_tokens",

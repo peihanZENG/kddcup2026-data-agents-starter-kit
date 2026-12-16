@@ -1,0 +1,78 @@
+"""Final checks using only a complete, observed query in the current trace."""
+import re
+from decimal import Decimal, DecimalException
+from types import SimpleNamespace
+
+from data_agent_baseline.agents.enumeration import candidate, request_for_records
+from data_agent_baseline.agents.finalize import KEEP_NAMES, cell, natural_key
+from data_agent_baseline.agents.semantics import factor
+
+
+def ratio_field(columns, rows):
+    names = [c.casefold() for c in columns]
+    if (len(rows) != 1 or len(names) != 3 or names.count("ratio") != 1
+            or sum(c.endswith("_total") for c in names) != 2):
+        return None
+    pos = names.index("ratio")
+    try:
+        values = [Decimal(str(v)) for v in rows[0]]
+        a, b = [v for i, v in enumerate(values) if i != pos]
+        if not all(v.is_finite() for v in values) or not b:
+            return None
+        if abs(a / b - values[pos]) <= Decimal("1e-14") * abs(values[pos]):
+            return pos
+    except DecimalException:
+        return None
+
+
+def verify(question, trace):
+    """Only alter order or remove auxiliary fields. Never add or infer cell values."""
+    answer = trace["answer"]
+    columns, rows = answer["columns"], answer["rows"]
+    steps = trace.get("steps")
+    if not steps or steps[-1]["action"] != "answer" or not rows or KEEP_NAMES.search(question):
+        return trace
+    ref = steps[-1]["action_input"].get("source_step")
+    source = next((s for s in reversed(steps[:-1])
+                   if s["action"] in {"query_data", "execute_python", "execute_context_sql"}
+                   and (ref is None or s["step_index"] == ref)), None)
+    if not source or not source["ok"] or source["action"] == "execute_python":
+        return trace
+    result = source["observation"]["content"]
+    if (result.get("truncated") is not False or result.get("row_count") != len(rows)
+            or len(result["rows"]) != len(rows) or len(set(columns)) != len(columns)):
+        return trace
+    audit = {"source_step": source["step_index"], "original_columns": columns}
+    sql = source["action_input"]["sql"]
+    if len(columns) == 1 and ref and request_for_records(question):
+        if re.search(r"\border\s+by\b", sql, re.I):
+            return trace
+        proof = candidate(SimpleNamespace(**source), question)
+        if not proof or columns != [proof[0]] or rows != [[v] for v in proof[1]]:
+            return trace
+        ordered = sorted(rows, key=lambda r: natural_key(r[0]))
+        if ordered == rows:
+            return trace
+        return {**trace, "answer": {**answer, "rows": ordered},
+                "projection": {**audit, "sorted_ids": True}}
+    keep = None
+    if (factor(question) and not re.search(r"\b(and|also|include|both|show|along)\b", question, re.I)
+            and "/" in sql and columns == result["columns"] and rows == result["rows"]):
+        keep = ratio_field(columns, rows)
+    match = re.fullmatch(
+        r"what is (?:his|her|their|the) (\w+) of the (\w+) (?:who|that|whose) [^?]+[?]?",
+        question.strip(), re.I,
+    )
+    if (match and len(columns) == 2 and not re.search(
+            r"\b(and|name|also|include|both|show|along|with)\b", question, re.I)):
+        field, subject = [s.casefold() for s in match.groups()]
+        names = [c.casefold() for c in columns]
+        if sorted(names) == sorted([field, subject + "_name"]):
+            keep = names.index(field)
+    if keep is None or result["columns"].count(columns[keep]) != 1:
+        return trace
+    j = result["columns"].index(columns[keep])
+    if not all(cell(r[keep]) == cell(s[j]) for r, s in zip(rows, result["rows"])):
+        return trace
+    return {**trace, "answer": {"columns": [columns[keep]], "rows": [[r[keep]] for r in rows]},
+            "projection": {**audit, "kept_indexes": [keep]}}
