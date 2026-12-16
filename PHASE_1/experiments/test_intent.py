@@ -1,9 +1,20 @@
 from unittest import TestCase
 
-from data_agent_baseline.agents.intent import conflict, intent
+from data_agent_baseline.agents.intent import conflict, drift, intent
 
 
 class IntentTest(TestCase):
+    def test_drift(self):
+        from data_agent_baseline.agents.runtime import StepRecord
+        result = {"truncated": False, "row_count": 2}
+        self.assertIn("second", drift("time 0:00:10", "", [[0]], result, []))
+        self.assertIn("exceeds", drift("items", "WHERE x", [[1]] * 3, result, []))
+        self.assertFalse(drift("items", "WHERE x LIMIT 2", [[1]] * 3, result, []))
+        steps = [StepRecord(1, "", "query_data", {"sql": "WHERE score > 10"}, "", {}, True)]
+        self.assertIn("threshold", drift("score above 10", "WHERE id", [], result, steps))
+        self.assertFalse(drift("score above 10", "WHERE score>10", [], result, steps))
+        self.assertFalse(drift("score above 10", "WHERE id", [], result, []))
+
     def test_order_and_scope(self):
         sql = "SELECT title FROM items ORDER BY title"
         self.assertTrue(conflict("List titles.", sql, ["title"]))

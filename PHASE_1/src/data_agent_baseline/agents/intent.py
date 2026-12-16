@@ -85,11 +85,12 @@ def conflict(question, sql, columns):
             and not re.search(r"\bposition\b", s)):
         return ("Round is a calendar sequence. For a numbered place belonging to a driver "
                 "apply the bound to CAST(driverStandings.position AS INTEGER) and return "
-                "the race name. Preserve the order of standings.")
+                "the race name. Do not order by calendar round. Use source_step to submit "
+                "the entire filtered name column and no rows from the previous search.")
     if (re.search(r"\btype\b", q) and "category" not in q and "budget" in s
-            and "category" in s and "expense" in s and "event" in s and "sum(" in s
+            and "category" in s and "expense" in s and "event" in q and "sum(" in s
             and not re.search(r"\btype\b", s)):
-        return ("The linked event table has the requested type field. Recompute using "
+        return ("Check the linked event table for the requested type field. Recompute using "
                 "event.type and SUM(CAST(cost AS DOUBLE)) grouped by event.type only. "
                 "Budget category would split the requested total.")
     if ("votes" in q and "posts" in q and re.search(r"\b(his|her|their|own|cast)\b", q)
@@ -103,4 +104,29 @@ def conflict(question, sql, columns):
     if ("average" in q and "bond" in q and "atom_id2" in s and "bond_id" in s
             and "distinct" not in s and re.search(r"\bor\b", s)):
         return "Check reverse edges. Count DISTINCT bond identifiers per atom before AVG."
+    return ""
+
+
+def drift(question, sql, rows, result, steps):
+    """Detect discarded time matches, copied extra rows and lost comparison filters."""
+    size = result.get("row_count")
+    if not size or result.get("truncated"):
+        return ""
+    if re.search(r"\b\d+:\d\d:\d\d\b", question) and 0 < len(rows) < size:
+        return ("Check all matches within the requested second. If the last query already "
+                "filtered to this interval, submit ALL matching rows via source_step and "
+                "only the requested entity's column, without literal rows.")
+    if (len(rows) > size and size > 1 and re.search(r"\bwhere\b", sql, re.I)
+            and not re.search(r"\b(union|limit|offset)\b", sql, re.I)):
+        return ("Your answer exceeds the complete filtered result. Do not mix earlier search "
+                "rows into it. Use source_step and exact columns of the final query.")
+    bound = re.search(r"\b(?:exceeds?|above|over|more than|less than|below)\s+(\d+)\b",
+                      question, re.I)
+    if bound and not re.search(rf"\b{bound[1]}\b", sql):
+        pattern = rf"[<>]=?\s*{bound[1]}\b"
+        if any(s.ok and s.action in {"query_data", "execute_context_sql"}
+               and re.search(pattern, str(s.action_input.get("sql", ""))) for s in steps):
+            return ("An earlier numeric threshold disappeared from the final query. Verify "
+                    "the bound at the grain of each returned entity. Reapply it directly to "
+                    "the relevant precomputed field if available.")
     return ""
