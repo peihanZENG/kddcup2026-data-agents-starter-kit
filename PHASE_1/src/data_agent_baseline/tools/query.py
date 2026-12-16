@@ -8,10 +8,11 @@ from contextlib import closing
 from pathlib import Path
 
 from data_agent_baseline.tools.catalog import DATABASES, files, sample, tables
+from data_agent_baseline.tools.evidence import documents, register_documents
 
 
 def sources(task):
-    names = set()
+    names = {"doc_lines", "doc_entities"} if any(documents(task)) else set()
     for relative, path in files(task):
         try:
             if path.suffix.lower() in DATABASES:
@@ -103,6 +104,8 @@ def query_data(task, sql: str, limit: int = 50):
                 if sample(path)[0] == "JSON.records[]":
                     relation = relation.project("unnest(records, recursive := true)")
                 relation.create_view(name)
+        if {"doc_lines", "doc_entities"} & identifiers and any(documents(task)):
+            register_documents(conn, task)
         cursor = conn.execute(sql)
         columns = [item[0] for item in cursor.description]
         rows = cursor.fetchmany(limit + 1)

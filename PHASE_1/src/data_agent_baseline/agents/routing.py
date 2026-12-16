@@ -2,6 +2,7 @@
 import re
 
 from data_agent_baseline.tools.catalog import DATABASES, files
+from data_agent_baseline.tools.evidence import evidence_hint
 
 
 def route(task):
@@ -20,7 +21,9 @@ def route(task):
         hints.append("Start with query_data using the listed table names. "
                      "Check knowledge.md for ambiguous codes or metric definitions. "
                      "Compute across all matching rows, preserving requested order.")
-    if docs or not structured:
+    if docs:
+        hints.append(evidence_hint(task))
+    elif not structured:
         hints.append("For evidence in documents, locate relevant passages, verify corrections "
                      "and use execute_python on full files for exhaustive counts.")
     hints.append("Project only requested fields. Preserve source column names and separate "

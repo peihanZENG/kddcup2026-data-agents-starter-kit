@@ -9,6 +9,10 @@ from statistics import median
 
 DEV = [f"task_{i}" for i in (11, 19, 169, 269, 350, 418)]
 DOCUMENTS = [f"task_{i}" for i in (344, 352, 379, 396, 418, 420)]
+PANELS = {
+    "prose": [f"task_{i}" for i in (330, 344, 349, 350, 352, 355, 379, 396, 408, 415, 418, 420)],
+    "semantic": [f"task_{i}" for i in (19, 25, 38, 75, 86, 173, 194, 199, 243, 249, 269, 303)],
+}
 QUERIES = {"execute_python", "execute_context_sql", "query_data"}
 
 
@@ -125,6 +129,7 @@ def main():
     selection = parser.add_mutually_exclusive_group()
     selection.add_argument("--dev", action="store_true")
     selection.add_argument("--documents", action="store_true")
+    selection.add_argument("--panel", choices=PANELS)
     args = parser.parse_args()
     tasks = DEV if args.dev else sorted(
         (p.name for p in (args.dataset / "input").glob("task_*") if p.is_dir()),
@@ -132,6 +137,8 @@ def main():
     )
     if args.documents:
         tasks = DOCUMENTS
+    if args.panel:
+        tasks = PANELS[args.panel]
     data = report(args.run, args.dataset, tasks)
     if args.against:
         other = report(args.against, args.dataset, tasks)
@@ -145,6 +152,8 @@ def main():
     path = args.run / ("dev.json" if args.dev else "evaluation.json")
     if args.documents:
         path = args.run / "documents.json"
+    if args.panel:
+        path = args.run / (args.panel + ".json")
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in data.items() if k not in {"tasks", "levels"}}))
 
