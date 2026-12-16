@@ -58,7 +58,7 @@ def facts_context(task):
     return "\n".join(context)[:13000]
 
 
-def decision_messages(task, state, context, start):
+def decision_messages(task, state, context, start, remaining):
     lines = [state.inventory, context]
     for s in state.steps[start:][-3:]:
         result = s.observation.get("content", s.observation)
@@ -67,6 +67,15 @@ def decision_messages(task, state, context, start):
         lines.append(f"Step {s.step_index} {s.action_input} (first 4 rows at most): "
                      + json.dumps(result, default=str)[:900])
     lines.append("Question: " + task.question)
+    lines.extend(line for line in state.inventory.splitlines()
+                 if line.startswith(("Candidate joins", "Observed ", "Answer checks")))
+    if factor(task.question):
+        lines.append("Calculate the ratio with SUM(CASE WHEN ... THEN amount ELSE 0 END) / "
+                     "NULLIF(SUM(CASE WHEN ... THEN amount ELSE 0 END),0) over both groups. "
+                     "Use the foreign key shown above, not the document's own entity_id.")
+    lines.append(f"{remaining} steps including answer. "
+                 "Submit now by source_step if the last query calculated the answer. "
+                 "Otherwise write the full calculation in one query. Do not repeat queries.")
     return [ModelMessage(role="system", content=DECISION),
             ModelMessage(role="user", content="\n".join(lines))]
 

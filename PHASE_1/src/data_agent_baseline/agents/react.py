@@ -17,6 +17,7 @@ from data_agent_baseline.agents.prompt import (
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
+from data_agent_baseline.agents.ordinal import ordinal_hint
 from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
@@ -119,6 +120,7 @@ class ReActAgent:
     def run(self, task: PublicTask) -> AgentRunResult:
         state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
         state.inventory += guidance(task.question)
+        state.inventory += ordinal_hint(task)
         rescue_start = None
         for step_index in range(1, self.config.max_steps + 1):
             agreed = agreed_records(task.question, state.steps)
@@ -137,7 +139,8 @@ class ReActAgent:
                 rescue_start = len(state.steps)
                 context = rescue.facts_context(task)
             messages = (self._build_messages(task, state) if rescue_start is None else
-                        rescue.decision_messages(task, state, context, rescue_start))
+                        rescue.decision_messages(task, state, context, rescue_start,
+                                                 self.config.max_steps - len(state.steps)))
             raw_response = self.model.complete(messages)
             try:
                 model_step = parse_model_step(raw_response)

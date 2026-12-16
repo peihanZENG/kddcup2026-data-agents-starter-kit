@@ -5,6 +5,16 @@ from test_catalog import ContextFixture
 
 
 class RescueTest(ContextFixture):
+    def test_ordinal(self):
+        from data_agent_baseline.agents.ordinal import ordinal_hint
+        from data_agent_baseline.benchmark.schema import PublicTask, TaskRecord
+        task = PublicTask(TaskRecord("task_1", "easy", "Find the 3rd line."), self.task.assets)
+        sample = self.root / "lines.csv"
+        sample.write_text("line_id,doc_id\n" + "".join(f"A_{i},A\n" for i in (1, 2, 10, 3)))
+        self.assertIn("line_id = doc_id || '_3'", ordinal_hint(task))
+        sample.write_text(sample.read_text() + "B_4,A\n")
+        self.assertFalse(ordinal_hint(task))
+
     def test_explicit_format(self):
         from data_agent_baseline.tools.evidence import Passage
         from data_agent_baseline.tools.facts import attributes

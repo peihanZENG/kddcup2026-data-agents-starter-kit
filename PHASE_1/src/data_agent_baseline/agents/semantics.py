@@ -27,6 +27,11 @@ def factor(question):
 
 def guidance(question: str) -> str:
     rules = []
+    if re.search(r"\b(?:ab)?normal\b", question, re.I):
+        rules.append("A normal/abnormal population requires a dataset-wide rule. "
+                     "An individual narrative example does not establish a general cutoff. "
+                     "Check the documented scope and units, never supply an outside range. "
+                     "Count distinct subjects with all requested criteria in one query.")
     if factor(question):
         rules.append("A multiplicative comparison is SUM(first amount) / SUM(second amount), "
                      "not the COUNT of pairs satisfying an inequality. Use a ratio of totals.")
@@ -134,6 +139,16 @@ def review(question, payload, steps):
     if category_list(question) and len(columns) > 1:
         reasons.append("The ordinal inventory asks for one categorical field only. "
                        "Preserve first occurrence order, without an extra count column.")
+    if category_list(question) and re.search(
+        r"partition by[^)]*order by\s+(?:\w+\.)?\w+_id\b", sql, re.I
+    ):
+        reasons.append("Lexical ID order puts 10 before 2. Verify the numeric suffix and "
+                       "apply an exact ordinal filter, separate from first appearance order.")
+    if (re.search(r"\b(?:ab)?normal\b", question, re.I)
+            and "how many" in question.lower() and steps[-1].action in QUERY
+            and not re.search(r"\bcount\s*\(", sql, re.I)):
+        reasons.append("Compute the count in SQL with all conditions. Check evidence for "
+                       "a population-wide rule before using an assumed threshold.")
     if factor(question) and "/" not in sql and steps[-1].action in QUERY:
         reasons.append("Verify a multiplicative comparison by dividing totals in SQL.")
     if not rows:
