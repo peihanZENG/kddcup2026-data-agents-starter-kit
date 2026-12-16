@@ -1,0 +1,40 @@
+"""Replay only the final table transformation. Does not run a model or load references."""
+import argparse
+import json
+from pathlib import Path
+from time import perf_counter
+
+from data_agent_baseline.agents.finalize import finalize
+from data_agent_baseline.benchmark.dataset import DABenchPublicDataset
+from data_agent_baseline.run.runner import _write_task_outputs, create_run_output_dir
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("run_id")
+    parser.add_argument("--input", type=Path, default=Path("data/public/input"))
+    args = parser.parse_args()
+    tasks = DABenchPublicDataset(args.input).iter_tasks()
+    if not tasks or not all((args.source / task.task_id / "trace.json").exists() for task in tasks):
+        parser.error("Require a complete source run")
+    _, output = create_run_output_dir(args.source.parent, run_id=args.run_id)
+    meta = {"source": args.source.name, "tasks": len(tasks), "new_model_calls": 0, "changed": {}}
+    started = perf_counter()
+    for task in tasks:
+        path = args.source / task.task_id / "trace.json"
+        trace = json.loads(path.read_text(encoding="utf-8"))
+        if trace["task_id"] != task.task_id or "normalization" in trace:
+            raise ValueError("Expected an original, unnormalized source trace")
+        result = finalize(task.question, trace)
+        if result is not trace:
+            meta["changed"][task.task_id] = result["normalization"]
+        # Usage and internal times belong to the source. Do not invent a new inference time.
+        _write_task_outputs(task.task_id, output, {**result, "replayed_from": args.source.name})
+    meta["replay_seconds"] = round(perf_counter() - started, 4)
+    (output / "replay.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(json.dumps(meta))
+
+
+if __name__ == "__main__":
+    main()
