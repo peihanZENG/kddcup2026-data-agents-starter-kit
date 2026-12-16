@@ -1,0 +1,114 @@
+"""One statement over this task's files. No persistent database or extension downloads."""
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from data_agent_baseline.tools.catalog import DATABASES, files, sample, tables
+
+
+def sources(task):
+    names = set()
+    for relative, path in files(task):
+        try:
+            if path.suffix.lower() in DATABASES:
+                entries = list(tables(path))
+            elif path.suffix.lower() in {".csv", ".json"}:
+                entries = [(path.stem, None)]
+            else:
+                continue
+        except sqlite3.Error:
+            continue
+        for table, fields in entries:
+            base = re.sub(r"\W", "_", table) or "data"
+            name = base
+            suffix = 1
+            while name.lower() in names:
+                suffix += 1
+                name = f"{base}_{suffix}"
+            names.add(name.lower())
+            yield name, relative, path, table, fields
+
+
+def relations(task):
+    pairs = [f'{name}={rel}' + (f"/{table}" if fields else "")
+             for name, rel, _, table, fields in sources(task)]
+    if not pairs:
+        return ""
+    return "\nFull tables in query_data (DuckDB): " + ", ".join(pairs)[:1500]
+
+
+def quoted(identifier):
+    return '"' + identifier.replace('"', '""') + '"'
+
+
+def load_sqlite(conn, name, path: Path, table, fields):
+    # Read the original in batches. SQLite stores many identifiers with TEXT affinity.
+    import pyarrow as pa
+
+    def arrow_type(declared):
+        kind = declared.upper()
+        if "INT" in kind:
+            return pa.int64()
+        if any(part in kind for part in ("FLOA", "REAL", "DOUB")):
+            return pa.float64()
+        if "BLOB" in kind:
+            return pa.binary()
+        return pa.string()
+
+    schema = pa.schema([(field, arrow_type(kind)) for field, kind in fields])
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+        cursor = db.execute(f"SELECT * FROM {quoted(table)}")
+        target = quoted(name)
+        conn.register("_batch", schema.empty_table())
+        conn.execute(f"CREATE TEMP TABLE {target} AS SELECT * FROM _batch")
+        while rows := cursor.fetchmany(8192):
+            arrays = []
+            for field, values in zip(schema, zip(*rows)):
+                if pa.types.is_string(field.type):
+                    values = [None if v is None else str(v) for v in values]
+                arrays.append(pa.array(values, type=field.type))
+            conn.register("_batch", pa.Table.from_arrays(arrays, schema=schema))
+            conn.execute(f"INSERT INTO {target} SELECT * FROM _batch")
+        conn.unregister("_batch")
+
+
+def query_data(task, sql: str, limit: int = 50):
+    import duckdb
+
+    if not 1 <= limit <= 500:
+        raise ValueError("limit must be 1..500")
+    identifiers = {word.lower() for word in re.findall(r"\w+", sql)}
+    selected = [s for s in sources(task) if s[0].lower() in identifiers]
+    with duckdb.connect(config={"threads": 2}) as conn:
+        conn.execute("SET allowed_paths=?", [[p.as_posix() for _, _, p, _, f in selected if f is None]])
+        conn.execute("SET enable_external_access=false")
+        conn.execute("SET lock_configuration=true")
+        statements = conn.extract_statements(sql)
+        if len(statements) != 1 or statements[0].type != duckdb.StatementType.SELECT:
+            raise ValueError("Expected one SELECT or WITH ... SELECT over task tables")
+        for name, _, path, table, fields in selected:
+            if fields is not None:
+                load_sqlite(conn, name, path, table, fields)
+            elif path.suffix.lower() == ".csv":
+                conn.read_csv(path.as_posix(), all_varchar=True, header=True).create_view(name)
+            else:
+                relation = conn.read_json(
+                    path.as_posix(), sample_size=-1,
+                    maximum_object_size=max(16777216, path.stat().st_size + 1024),
+                )
+                if sample(path)[0] == "JSON.records[]":
+                    relation = relation.project("unnest(records, recursive := true)")
+                relation.create_view(name)
+        cursor = conn.execute(sql)
+        columns = [item[0] for item in cursor.description]
+        rows = cursor.fetchmany(limit + 1)
+        return {
+            "columns": columns,
+            "rows": json.loads(json.dumps(rows[:limit], default=str)),
+            "row_count": min(len(rows), limit),
+            "truncated": len(rows) > limit,
+        }

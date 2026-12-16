@@ -14,6 +14,7 @@ from data_agent_baseline.agents.prompt import (
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.benchmark.schema import PublicTask
 from data_agent_baseline.tools.catalog import catalog
+from data_agent_baseline.tools.query import relations
 from data_agent_baseline.tools.registry import ToolRegistry
 
 
@@ -98,7 +99,7 @@ class ReActAgent:
         return messages
 
     def run(self, task: PublicTask) -> AgentRunResult:
-        state = AgentRuntimeState(inventory=catalog(task))
+        state = AgentRuntimeState(inventory=catalog(task) + relations(task))
         for step_index in range(1, self.config.max_steps + 1):
             raw_response = self.model.complete(self._build_messages(task, state))
             try:

@@ -12,6 +12,7 @@ from data_agent_baseline.tools.filesystem import (
     resolve_context_path,
 )
 from data_agent_baseline.tools.python_exec import execute_python_code
+from data_agent_baseline.tools.query import query_data
 from data_agent_baseline.tools.sqlite import execute_read_only_sql, inspect_sqlite_schema
 
 EXECUTE_PYTHON_TIMEOUT_SECONDS = 30
@@ -80,6 +81,11 @@ def _execute_python(task: PublicTask, action_input: dict[str, Any]) -> ToolExecu
     return ToolExecutionResult(ok=bool(content.get("success")), content=content)
 
 
+def _query_data(task, action_input):
+    result = query_data(task, str(action_input["sql"]), int(action_input.get("limit", 50)))
+    return ToolExecutionResult(ok=True, content=result)
+
+
 def _answer(_: PublicTask, action_input: dict[str, Any]) -> ToolExecutionResult:
     columns = action_input.get("columns")
     rows = action_input.get("rows")
@@ -130,6 +136,16 @@ class ToolRegistry:
 
 def create_default_tool_registry() -> ToolRegistry:
     specs = {
+        "query_data": ToolSpec(
+            name="query_data",
+            description=(
+                "Preferred for structured data. Run one DuckDB SELECT over complete tables "
+                "listed in the inventory. Join CSV, JSON and SQLite by table name. "
+                "Double quote identifiers. CSV columns are VARCHAR, cast for arithmetic. "
+                "Limit controls returned rows only (1..500)."
+            ),
+            input_schema={"sql": "SELECT ...", "limit": 50},
+        ),
         "answer": ToolSpec(
             name="answer",
             description="Submit the final answer table. This is the only valid terminating action.",
@@ -181,6 +197,7 @@ def create_default_tool_registry() -> ToolRegistry:
         ),
     }
     handlers = {
+        "query_data": _query_data,
         "answer": _answer,
         "execute_context_sql": _execute_context_sql,
         "execute_python": _execute_python,
