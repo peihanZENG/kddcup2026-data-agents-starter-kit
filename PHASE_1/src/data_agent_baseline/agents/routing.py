@@ -3,6 +3,7 @@ import re
 
 from data_agent_baseline.tools.catalog import DATABASES, files
 from data_agent_baseline.tools.evidence import evidence_hint
+from data_agent_baseline.tools.query import document_aliases
 
 
 def route(task):
@@ -22,7 +23,7 @@ def route(task):
                      "Check knowledge.md for ambiguous codes or metric definitions. "
                      "Compute across all matching rows, preserving requested order.")
     if docs:
-        hints.append(evidence_hint(task))
+        hints.append(evidence_hint(task, document_aliases(task)))
     elif not structured:
         hints.append("For evidence in documents, locate relevant passages, verify corrections "
                      "and use execute_python on full files for exhaustive counts.")

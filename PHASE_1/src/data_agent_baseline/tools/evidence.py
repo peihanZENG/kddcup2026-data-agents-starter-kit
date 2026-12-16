@@ -19,7 +19,7 @@ class Passage:
 
 # Prefer explicit labels. Do not treat dates, prices or arbitrary numbers as identifiers.
 KEY = re.compile(
-    r"\b(?:rec[A-Za-z0-9]{14}|[A-Z]{2,6}[-_]?\d{3,})\b"
+    r"\b(?:rec[A-Za-z0-9]{12,16}|[A-Z]{2,6}[-_]?\d{3,})\b"
     r"|\b(?i:identifier|id|number|no\.?|code|reference|case|patient|race|record|"
     r"registered as|docketed as|entry|file|unit|asset|subject|event|docket|"
     r"recorded as|cataloged as|[a-z]+_id)"
@@ -39,9 +39,12 @@ def keys(text):
     candidates = []
     for match in KEY.finditer(text.replace("*", "")):
         value = match[1] or match[0]
+        if value.startswith("rec") and value.islower() and value.isalpha():
+            continue
         if re.fullmatch(r"\d+-\d+-\d+", value):
             continue
-        if candidates and not re.search(r"\bid\b|_id|^rec|^[A-Z]{2,6}\d", match[0], re.I):
+        if candidates and not (re.search(r"\bid\b|_id\b", match[0], re.I)
+                               or re.fullmatch(r"rec\w{12,16}|[A-Z]{2,6}\d{3,}", value)):
             continue
         if value not in candidates:
             candidates.append(value)
@@ -61,22 +64,29 @@ def passages(task):
                     yield Passage(source, number, *keys(line), line)
 
 
-def evidence_hint(task):
+def evidence_hint(task, aliases):
+    from data_agent_baseline.tools.facts import extract
+
     rows = list(passages(task))
     if not rows:
         return ""
-    counts = Counter(r.source for r in rows)
-    ids = {(r.source, r.entity_id) for r in rows if r.entity_id}
-    inventory = ", ".join(
-        f"{name}: {n} lines, {sum(s == name for s, _ in ids)} candidate IDs"
-        for name, n in counts.items()
-    )
+    _, records = extract(rows)
+    inventory = []
+    for name in sorted({r.source for r in rows}):
+        items = [row for row in records if row["source"] == name]
+        fields = Counter(k for row in items for k in row if k not in {"source", "entity_id"})
+        table = aliases.get(name, "doc_records")
+        columns = ", ".join(f"{key} ({n} present)" for key, n in sorted(fields.items()))
+        inventory.append(f"{table} from {name}: {len(items)} IDs. {columns}")
     return (
-        "\nFor documents use query_data: doc_lines(source,line_no,entity_id,linked_id,passage) "
-        "includes all prose, doc_entities(source,entity_id,passage) groups evidence from "
-        "multiple lines for each ID in one file. String IDs are inferred, linked_id is a "
-        "candidate second identifier. Check conflicting statements against corrections. "
-        "Use these tables directly for filtering and joins. " + inventory
+        "\nThese documents are already extracted. Use query_data directly to join and "
+        "aggregate these named tables. Each has id (string), entity_id (same), passage "
+        "(all lines for that ID), plus inferred attributes with coverage counts:\n"
+        + "\n".join(inventory)
+        + "\nMissing or conflicting values are NULL. Check corrections or gaps in passage. "
+        "doc_lines(source,line_no,entity_id,linked_id,passage) includes ungrouped prose. "
+        "doc_facts(source,entity_id,line_no,attribute,value,revision_cue) retains repeated "
+        "measurements as strings. Join across files by verified IDs. Preserve full precision."
     )
 
 
@@ -94,3 +104,4 @@ def register_documents(conn, task):
         SELECT source, entity_id, string_agg(passage, chr(10) ORDER BY line_no) AS passage
         FROM doc_lines WHERE entity_id IS NOT NULL GROUP BY source, entity_id
     """)
+    return rows

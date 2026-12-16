@@ -12,7 +12,7 @@ from data_agent_baseline.tools.evidence import documents, register_documents
 
 
 def sources(task):
-    names = {"doc_lines", "doc_entities"} if any(documents(task)) else set()
+    names = DOCUMENT_TABLES.copy() if any(documents(task)) else set()
     for relative, path in files(task):
         try:
             if path.suffix.lower() in DATABASES:
@@ -32,6 +32,21 @@ def sources(task):
                 name = f"{base}_{suffix}"
             names.add(name.lower())
             yield name, relative, path, table, fields
+
+
+DOCUMENT_TABLES = {"doc_lines", "doc_entities", "doc_records", "doc_facts", "_attributes"}
+
+
+def document_aliases(task):
+    used = DOCUMENT_TABLES | {name.lower() for name, *_ in sources(task)}
+    result = {}
+    for source, path in documents(task):
+        alias = re.sub(r"\W", "_", path.stem)
+        while not alias or alias.lower() in used or alias[0].isdigit():
+            alias = "doc_" + alias
+        used.add(alias.lower())
+        result[source] = alias
+    return result
 
 
 def relations(task):
@@ -104,8 +119,15 @@ def query_data(task, sql: str, limit: int = 50):
                 if sample(path)[0] == "JSON.records[]":
                     relation = relation.project("unnest(records, recursive := true)")
                 relation.create_view(name)
-        if {"doc_lines", "doc_entities"} & identifiers and any(documents(task)):
-            register_documents(conn, task)
+        aliases = document_aliases(task) if any(documents(task)) else {}
+        if aliases and (DOCUMENT_TABLES | {a.lower() for a in aliases.values()}) & identifiers:
+            from data_agent_baseline.tools.facts import register_facts
+
+            register_facts(conn, register_documents(conn, task))
+            for source, alias in aliases.items():
+                literal = source.replace("'", "''")
+                conn.execute(f"CREATE TEMP VIEW {quoted(alias)} AS "
+                             f"SELECT * FROM doc_records WHERE source='{literal}'")
         cursor = conn.execute(sql)
         columns = [item[0] for item in cursor.description]
         rows = cursor.fetchmany(limit + 1)

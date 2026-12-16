@@ -20,3 +20,10 @@ class EvidenceTest(ContextFixture):
                                      "WHERE passage LIKE '%70%'")
         self.assertEqual(hits["rows"], [["001", 3]])
         self.assertEqual(query_data(self.task, "SELECT count(*) FROM doc_lines")["rows"], [[4]])
+
+    def test_typed_alias_collision(self):
+        (self.root / "x.md").write_text("ID 1 is 173 cm.\nID 1 has publisher code 75.")
+        result = query_data(self.task, "SELECT height_cm, publisher_id, code "
+                            "FROM doc_x JOIN x USING (id)")
+        self.assertEqual(result["rows"], [[173, "75", "001"]])
+        self.assertEqual(query_data(self.task, "SELECT count(*) FROM doc_facts")["rows"], [[2]])
