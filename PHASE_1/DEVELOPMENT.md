@@ -81,6 +81,26 @@ git rev-parse HEAD
 - **诊断**：当前执行环境对配置中的模型主机调用 `getaddrinfo` 返回 11001，Git 命令行也无法解析 GitHub。密钥已配置，但身份认证与可用额度尚未验证。GitHub 连接器能读取个人分支，试提交仅包含本文。
 - **决策**：暂缓 V1–V5。恢复执行环境的网络访问后，先复跑相同命令，再检查模型响应、工具调用和预测。
 
+### 2026-12-16 · V0 复测通过（Qwen 直连，GitHub 经代理）
+
+- 复测沿用 `4ea20d3` 的 Agent 代码、同一份本地配置和 `task_269`。模型主机已能正常解析，直连 TLS 握手成功。仅为本次进程设置 `NO_PROXY`，确认 HTTPX 为模型地址选择直连。无法仅凭这两次运行判断此前超时的根因。
+- 运行 `20261216T020829Z` 的内部计时为 27.922 秒，9 步均收到模型回复。第 5 步缺少 `code` 字段，第 6 步 Python 读取了不存在的 CSV 路径。随后重新查看目录、执行 SQL 并提交，最终 `succeeded=true`。
+- 运行结束后逐行读取预测和公开参考 CSV，1 列 7 行数据、表头及顺序均一致。该结果仅验证单题流程，整体准确率、可用额度和长期稳定性仍待评估。
+
+在启用系统代理的 Windows 环境中，可在单独的 PowerShell 窗口中从 `PHASE_1/` 运行以下命令。模型主机从本地配置读取，Git 单次推送使用系统为 GitHub 选择的代理。推送前检查待提交内容，确保仅包含计划公开的文件。
+
+```powershell
+$modelHost = .\.venv\Scripts\python.exe -c "import yaml, urllib.parse as u; print(u.urlsplit(yaml.safe_load(open('configs/react_baseline.local.yaml'))['agent']['api_base']).hostname)"
+if (-not $modelHost -or $modelHost -eq 'None') { throw 'Missing model host' }
+$env:NO_PROXY = (@($env:NO_PROXY, $modelHost) | Where-Object { $_ }) -join ','
+.\.venv\Scripts\dabench.exe run-task task_269 --config configs/react_baseline.local.yaml
+
+$github = [uri]'https://github.com/'
+$proxy = [System.Net.WebRequest]::GetSystemWebProxy().GetProxy($github)
+if (-not $proxy -or $proxy -eq $github) { throw 'No GitHub proxy configured' }
+git -c "http.proxy=$($proxy.AbsoluteUri)" push personal peihan/cdm-project
+```
+
 ### 后续重大更新模板
 
 1. 日期、版本、状态、基准提交和拟解决的具体失败案例。
