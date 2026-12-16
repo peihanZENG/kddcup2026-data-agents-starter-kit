@@ -12,6 +12,7 @@ from data_agent_baseline.agents.prompt import (
     build_task_prompt,
 )
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
+from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.benchmark.schema import PublicTask
 from data_agent_baseline.tools.catalog import catalog
 from data_agent_baseline.tools.query import relations
@@ -59,6 +60,8 @@ def parse_model_step(raw_response: str) -> ModelStep:
         raise ValueError("action must be a non-empty string.")
     if action == "execute_python" and isinstance(action_input, str):
         action_input = {"code": action_input}
+    if action == "execute_python" and not action_input and isinstance(payload.get("code"), str):
+        action_input = {"code": payload["code"]}
     if not isinstance(action_input, dict):
         raise ValueError("action_input must be a JSON object.")
 
@@ -96,10 +99,13 @@ class ReActAgent:
             messages.append(
                 ModelMessage(role="user", content=build_observation_prompt(step.observation))
             )
+        cue = recovery(state.steps, self.config.max_steps - len(state.steps))
+        if cue:
+            messages[-1] = ModelMessage(role="user", content=messages[-1].content + cue)
         return messages
 
     def run(self, task: PublicTask) -> AgentRunResult:
-        state = AgentRuntimeState(inventory=catalog(task) + relations(task))
+        state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
         for step_index in range(1, self.config.max_steps + 1):
             raw_response = self.model.complete(self._build_messages(task, state))
             try:
