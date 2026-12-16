@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import median
 
 DEV = [f"task_{i}" for i in (11, 19, 169, 269, 350, 418)]
+DOCUMENTS = [f"task_{i}" for i in (344, 352, 379, 396, 418, 420)]
 QUERIES = {"execute_python", "execute_context_sql", "query_data"}
 
 
@@ -121,12 +122,16 @@ def main():
     parser.add_argument("run", type=Path)
     parser.add_argument("--against", type=Path)
     parser.add_argument("--dataset", type=Path, default=Path("data/public"))
-    parser.add_argument("--dev", action="store_true")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--dev", action="store_true")
+    selection.add_argument("--documents", action="store_true")
     args = parser.parse_args()
     tasks = DEV if args.dev else sorted(
         (p.name for p in (args.dataset / "input").glob("task_*") if p.is_dir()),
         key=lambda name: int(name[5:]),
     )
+    if args.documents:
+        tasks = DOCUMENTS
     data = report(args.run, args.dataset, tasks)
     if args.against:
         other = report(args.against, args.dataset, tasks)
@@ -138,6 +143,8 @@ def main():
                     if a[key] == wanted and b[key] != wanted
                 ]
     path = args.run / ("dev.json" if args.dev else "evaluation.json")
+    if args.documents:
+        path = args.run / "documents.json"
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({k: v for k, v in data.items() if k not in {"tasks", "levels"}}))
 
