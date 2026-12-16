@@ -26,6 +26,12 @@ def guidance(question: str) -> str:
     if EXTREME.search(question):
         rules.append("Separate the ranking metric from the requested output. Return the requested "
                      "entity or field alone unless the metric is explicitly requested. Check ties.")
+    if re.search(r"\b(faster|slower)\b", question, re.I):
+        rules.append("Compare completed observations with valid times. Distinguish elapsed "
+                     "times from incremental gaps, and divide by the comparison time.")
+    if re.search(r"\b\d+(st|nd|rd|th)\b", question, re.I):
+        rules.append("For ordinal identifiers use exact components. In SQL LIKE, _ is a "
+                     "wildcard; use ends_with for literal suffixes.")
     if NAMES.search(question):
         rules.append("For full names keep given and family names in separate original fields. "
                      "Membership in a table does not imply a particular job title or position.")
@@ -115,9 +121,10 @@ def review(question, payload, steps):
     ):
         reasons.append("Check for an invented role or position filter.")
     if RATIO.search(question) and not PRECISION.search(question):
-        if re.search(r"\bround\s*\(|\bas\s+(float|real)\b|::(?:float|real)\b", sql, re.I):
+        computed = steps[-1].action == "execute_python" and steps[-1].ok
+        if not computed and re.search(r"\bround\s*\(|\bas\s+(float|real)\b|::(?:float|real)\b", sql, re.I):
             reasons.append("Recompute in DOUBLE precision with no rounding and preserve the raw value.")
-        if not re.search(r"/|\bavg\s*\(", sql, re.I):
+        if not computed and not re.search(r"/|\bavg\s*\(", sql, re.I):
             reasons.append("Check the denominator, units and join grain. Verify the final "
                            "arithmetic with a query rather than mental calculation.")
     if result.get("truncated") and len(rows) >= result["row_count"]:

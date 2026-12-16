@@ -45,8 +45,10 @@ def attributes(row):
             r"\b(?:placeholder|not available|NaN|unrecorded)\b", text, re.I
         ):
             metric = field.split("_")[0]
-            if re.search(rf"\b{metric}\b[^.;]{{0,50}}\b(?:NaN|not available|0\.0)\b"
-                         rf"|\bplaceholder\b[^.;]{{0,65}}\b{metric}\b", text, re.I):
+            if re.search(rf"\b{metric}\b[^.;]{{0,50}}\b(?:NaN|not available|0\.0)\b", text, re.I):
+                continue
+            if re.search(rf"\bplaceholder\b[^.;]{{0,65}}\b{metric}\b",
+                         re.sub(r"(?<=\d)\.(?=\d)", "_", text), re.I):
                 continue
         values = re.findall(pattern, text, flags=re.I)
         if values:

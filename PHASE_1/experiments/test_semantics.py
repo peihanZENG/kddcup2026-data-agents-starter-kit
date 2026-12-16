@@ -42,6 +42,11 @@ class SemanticTest(TestCase):
         self.assertIn("DOUBLE", review("Percentage sold?", {"columns": ["p"], "rows": [[22]]},
                                        [query("SELECT 100 * 2::FLOAT / 9", 22)]))
 
+    def test_final_computation(self):
+        recent = StepRecord(2, "", "execute_python", {}, "", {"ok": True}, True)
+        steps = [query("SELECT count(*) FROM x", 3), recent]
+        self.assertFalse(review("Percentage?", {"columns": ["p"], "rows": [[25]]}, steps))
+
 
 class ReviewLoopTest(ContextFixture):
     def test_review_is_limited_and_logged(self):

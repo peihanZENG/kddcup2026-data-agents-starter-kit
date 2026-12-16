@@ -129,7 +129,7 @@ class ReActAgent:
                         checked = precision_fix(task.question, payload, state.steps)
                         precision_restored = checked is not payload
                         payload = checked
-                    if step_index <= self.config.max_steps - 2:
+                    if step_index <= self.config.max_steps - 4:
                         feedback = review(task.question, payload, state.steps)
                         if feedback:
                             state.steps.append(review_step(step_index, raw_response, feedback))

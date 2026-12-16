@@ -29,6 +29,8 @@ class FactTest(TestCase):
     def test_placeholder(self):
         row = self.row("The placeholder height is 0.0. Estimates suggest 178 cm.")
         self.assertNotIn("height_cm", attributes(row))
+        row = self.row("Registry placeholder of 0.0 for height. A note says 164 centimeters.")
+        self.assertNotIn("height_cm", attributes(row))
 
     def test_classification(self):
         row = self.row("Non-carcinogenic. Later corrected to positive.")
