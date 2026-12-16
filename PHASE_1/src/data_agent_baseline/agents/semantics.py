@@ -5,6 +5,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from data_agent_baseline.agents.runtime import StepRecord
+from data_agent_baseline.agents.intent import conflict
 
 RATIO = re.compile(r"\b(percentage|percent|ratio|how many times|average|mean|proportion)\b", re.I)
 PRECISION = re.compile(r"\b(round(?:ed|ing)?|decimal places?|significant digits?|nearest)\b", re.I)
@@ -136,6 +137,10 @@ def review(question, payload, steps):
     if not isinstance(columns, list) or not isinstance(rows, list):
         return ""
     reasons = []
+    if steps[-1].action in QUERY:
+        warning = conflict(question, sql, columns)
+        if warning:
+            reasons.append(warning)
     if category_list(question) and len(columns) > 1:
         reasons.append("The ordinal inventory asks for one categorical field only. "
                        "Preserve first occurrence order, without an extra count column.")

@@ -18,6 +18,7 @@ from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
 from data_agent_baseline.agents.ordinal import ordinal_hint
+from data_agent_baseline.agents.intent import intent
 from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
@@ -121,6 +122,7 @@ class ReActAgent:
         state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
         state.inventory += guidance(task.question)
         state.inventory += ordinal_hint(task)
+        state.inventory += intent(task.question, state.inventory)
         rescue_start = None
         for step_index in range(1, self.config.max_steps + 1):
             agreed = agreed_records(task.question, state.steps)

@@ -1,0 +1,31 @@
+from unittest import TestCase
+
+from data_agent_baseline.agents.intent import conflict, intent
+
+
+class IntentTest(TestCase):
+    def test_own_actions(self):
+        schema = "posts OwnerUserId:INTEGER votes UserId=2"
+        question = "How many posts compared to their votes?"
+        sql = "SELECT count(*) FROM posts JOIN votes ON votes.PostId=posts.id WHERE OwnerUserId=1"
+        self.assertIn("votes.UserId", intent(question, schema))
+        self.assertIn("votes.UserId", conflict(question, sql, ["ratio"]))
+        self.assertFalse(conflict(question, sql + " AND votes.UserId=1", ["ratio"]))
+        self.assertFalse(intent("How many votes received on their posts?", schema))
+        self.assertFalse(intent(question, "posts OwnerUserId:INTEGER"))
+
+    def test_grain(self):
+        self.assertTrue(conflict("Average bonds per atom?",
+                                 "count(bond_id) where a=atom_id2 or a=atom_id", ["mean"]))
+        self.assertFalse(conflict("Average bonds per atom?",
+                                  "count(distinct bond_id) where a=atom_id2 or a=atom_id", ["mean"]))
+        self.assertTrue(conflict("District where scores exceed 2", "cname ILIKE 'A%'", ["name"]))
+        self.assertFalse(conflict("District or county", "cname ILIKE 'A%'", ["name"]))
+
+    def test_field(self):
+        self.assertTrue(conflict("What is the comment?", "select Id,Text from comments", ["Id"]))
+        self.assertFalse(conflict("What is the comment ID?", "select Id,Text from comments", ["Id"]))
+        self.assertIn("whole seconds", intent("Who ran 0:02:10?", 'time="2:10.432"'))
+        self.assertFalse(intent("Who ran 0:02:10?", "time=100"))
+        self.assertFalse(intent("List all animals sorted by weight.", ""))
+        self.assertIn("input order", intent("List the full names of winners.", ""))
