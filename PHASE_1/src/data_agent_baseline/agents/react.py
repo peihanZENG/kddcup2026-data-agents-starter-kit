@@ -13,6 +13,7 @@ from data_agent_baseline.agents.prompt import (
 )
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.benchmark.schema import PublicTask
+from data_agent_baseline.tools.catalog import catalog
 from data_agent_baseline.tools.registry import ToolRegistry
 
 
@@ -88,7 +89,7 @@ class ReActAgent:
             system_prompt=self.system_prompt,
         )
         messages = [ModelMessage(role="system", content=system_content)]
-        messages.append(ModelMessage(role="user", content=build_task_prompt(task)))
+        messages.append(ModelMessage(role="user", content=build_task_prompt(task) + "\n" + state.inventory))
         for step in state.steps:
             messages.append(ModelMessage(role="assistant", content=step.raw_response))
             messages.append(
@@ -97,7 +98,7 @@ class ReActAgent:
         return messages
 
     def run(self, task: PublicTask) -> AgentRunResult:
-        state = AgentRuntimeState()
+        state = AgentRuntimeState(inventory=catalog(task))
         for step_index in range(1, self.config.max_steps + 1):
             raw_response = self.model.complete(self._build_messages(task, state))
             try:
