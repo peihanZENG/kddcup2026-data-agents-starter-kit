@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 
 from data_agent_baseline.agents.model import ModelAdapter, ModelMessage, ModelStep
+from data_agent_baseline.agents.enumeration import agreed_records
 from data_agent_baseline.agents.prompt import (
     REACT_SYSTEM_PROMPT,
     build_observation_prompt,
@@ -42,7 +43,7 @@ def _strip_json_fence(raw_response: str) -> str:
 def _load_single_json_object(text: str) -> dict[str, object]:
     payload, end = json.JSONDecoder().raw_decode(text)
     remainder = text[end:].strip()
-    if remainder and remainder != "}":
+    if remainder:
         cleaned_remainder = re.sub(r"(?:\\[nrt])+", "", remainder).strip()
         if cleaned_remainder:
             raise ValueError("Model response must contain only one JSON object.")
@@ -118,6 +119,18 @@ class ReActAgent:
         state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
         state.inventory += guidance(task.question)
         for step_index in range(1, self.config.max_steps + 1):
+            agreed = agreed_records(task.question, state.steps)
+            if agreed and "answer" in self.tools.handlers:
+                payload, references = agreed
+                result = self.tools.execute(task, "answer", payload)
+                observation = {"ok": result.ok, "tool": "answer", "content": result.content,
+                               "programmatic": True, "source_steps": references}
+                state.steps.append(StepRecord(step_index, "", "answer", payload, "",
+                                              observation, result.ok))
+                if result.is_terminal:
+                    state.answer = result.answer
+                    break
+                continue
             raw_response = self.model.complete(self._build_messages(task, state))
             try:
                 model_step = parse_model_step(raw_response)

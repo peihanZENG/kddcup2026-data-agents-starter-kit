@@ -84,8 +84,13 @@ def _execute_python(task: PublicTask, action_input: dict[str, Any]) -> ToolExecu
 
 
 def _query_data(task, action_input):
+    from data_agent_baseline.agents.enumeration import request_for_records
+
     # Keep a complete table locally when possible. Only a sample enters the prompt.
-    result = query_data(task, str(action_input["sql"]), int(action_input.get("limit", 500)))
+    expanded = request_for_records(task.question) and "limit" not in action_input
+    result = query_data(task, str(action_input["sql"]), int(action_input.get("limit", 500 if expanded else 50)))
+    if expanded and result["row_count"] > 50:
+        result["sample_only_in_prompt"] = True
     return ToolExecutionResult(ok=True, content=result)
 
 

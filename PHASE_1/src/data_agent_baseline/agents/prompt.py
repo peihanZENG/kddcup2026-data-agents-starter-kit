@@ -76,7 +76,7 @@ def query_observation(observation, step_index):
 def build_observation_prompt(observation: dict[str, object]) -> str:
     payload = observation.get("content")
     if (observation.get("tool") in {"query_data", "execute_context_sql"}
-            and isinstance(payload, dict) and payload.get("row_count", 0) > 50):
+            and isinstance(payload, dict) and payload.get("sample_only_in_prompt")):
         sample = {**payload, "rows": payload["rows"][:4], "sample_only": True}
         if payload["truncated"]:
             observation = {**observation, "content": sample,

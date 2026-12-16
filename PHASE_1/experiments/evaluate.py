@@ -63,8 +63,10 @@ def analyze(task, run, dataset):
                   "timeout" if "timed out" in failure else
                   "model_error" if "Model request" in failure else "other_error")
 
+    automatic = sum(bool(s["observation"].get("programmatic")) for s in steps)
+
     def total(key):
-        if usage and len(usage) == len(steps) and all(u.get(key) is not None for u in usage):
+        if usage and len(usage) == len(steps) - automatic and all(u.get(key) is not None for u in usage):
             return sum(u[key] for u in usage)
         return None
 
@@ -79,6 +81,7 @@ def analyze(task, run, dataset):
         "wall": read_json(timing)["wall_seconds"] if timing.exists() else None,
         "internal": trace["e2e_elapsed_seconds"],
         "steps": len(steps),
+        "programmatic": automatic,
         "reviews": sum(s["action"] == "review_answer" for s in steps),
         "precision_restored": sum(bool(s["observation"].get("precision_restored"))
                                   for s in steps),
@@ -100,7 +103,7 @@ def summarize(rows):
     result = {"n": len(rows), "status": dict(Counter(r["status"] for r in rows))}
     for key in ("valid", "exact", "unordered", "values", "header", "row_count", "steps",
                 "errors", "repeated", "wrong_table", "wrong_file", "parse_errors",
-                "reviews", "precision_restored",
+                "reviews", "precision_restored", "programmatic",
                 "prompt_tokens", "completion_tokens",
                 "retries", "before_query", "wall", "internal"):
         values = sorted(r[key] for r in rows if r[key] is not None)
