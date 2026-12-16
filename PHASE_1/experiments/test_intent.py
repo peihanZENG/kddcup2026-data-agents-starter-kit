@@ -4,6 +4,18 @@ from data_agent_baseline.agents.intent import conflict, drift, intent
 
 
 class IntentTest(TestCase):
+    def test_population(self):
+        q = "Number of objects with legal status?"
+        self.assertTrue(conflict(q, "SELECT count(*) FROM t WHERE status IS NOT NULL", []))
+        self.assertFalse(conflict(q, "SELECT count(*) FROM t WHERE lower(status)='legal'", []))
+        q = "List schools in the district with score above 10."
+        self.assertTrue(conflict(q, "SELECT AVG(s.AvgScrRead) FROM scores s", []))
+        self.assertFalse(conflict(q, "SELECT name FROM scores WHERE AvgScrRead>10", []))
+        q = "Total atoms with the element oxygen?"
+        sql = "SELECT COUNT(*) FROM atom WHERE molecule_id IN (SELECT id FROM m WHERE element='o')"
+        self.assertTrue(conflict(q, sql, []))
+        self.assertFalse(conflict(q, "SELECT COUNT(*) FROM atom WHERE element='o'", []))
+
     def test_drift(self):
         from data_agent_baseline.agents.runtime import StepRecord
         result = {"truncated": False, "row_count": 2}

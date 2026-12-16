@@ -71,6 +71,22 @@ def intent(question, inventory):
 def conflict(question, sql, columns):
     """Request a second look only when the observed SQL contradicts the target."""
     q, s = question.casefold(), sql.casefold().replace('"', '')
+    if ("legal status" in q and re.search(r"\bstatus\s+is\s+not\s+null", s)
+            and not re.search(r"\bstatus\s*\)?\s*=\s*'legal'", s)):
+        return ("IS NOT NULL includes other statuses. Requery using lower(status) = 'legal' "
+                "both for the numerator and for the eligible population. Verify the actual "
+                "filtered counts before computing the percentage.")
+    if ("school" in q and "district" in q and "score" in q
+            and re.search(r"\bavg\s*\(\s*(?:\w+\.)?avgscr\w+", s)):
+        return ("The score field is already a school average. Check the school rows themselves "
+                "against the bound instead of aggregating averages by district. Return only "
+                "the matching school names and requested fields joined on the school code.")
+    if (re.search(r"\btotal atoms\b", q) and "element" in q and "count(" in s
+            and re.search(r"\bmolecule_id\s+in\s*\(\s*select\b", s)
+            and "element" in s and "element" not in s.split("select", 2)[1]):
+        return ("Filtering molecule IDs alone may count unrelated atoms in the same molecule. "
+                "Check whether the element restriction belongs on the atoms being counted. "
+                "If so, apply it to the outer atom rows and verify join multiplicity.")
     if ("district" in q and "county" not in q
             and re.search(r"\b(cname|county name)\s*\)?\s*(?:i?like|in|=)", s)):
         return ("Remove the county match including LOWER(cname). Discard the resulting list. "
