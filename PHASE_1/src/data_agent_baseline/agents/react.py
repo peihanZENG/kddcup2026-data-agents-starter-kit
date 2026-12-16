@@ -10,6 +10,7 @@ from data_agent_baseline.agents.prompt import (
     build_observation_prompt,
     build_system_prompt,
     build_task_prompt,
+    summarize_steps,
 )
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
@@ -93,9 +94,15 @@ class ReActAgent:
             system_prompt=self.system_prompt,
         )
         messages = [ModelMessage(role="system", content=system_content)]
-        messages.append(ModelMessage(role="user", content=build_task_prompt(task) + "\n" + state.inventory))
-        for step in state.steps:
-            messages.append(ModelMessage(role="assistant", content=step.raw_response))
+        content = build_task_prompt(task) + "\n" + state.inventory
+        if len(state.steps) > 2:
+            content += summarize_steps(state.steps[:-2])
+        messages.append(ModelMessage(role="user", content=content))
+        for step in state.steps[-2:]:
+            response = step.raw_response
+            if len(response) > 3500:
+                response = response[:3500] + "… [partial history]"
+            messages.append(ModelMessage(role="assistant", content=response))
             messages.append(
                 ModelMessage(role="user", content=build_observation_prompt(step.observation))
             )

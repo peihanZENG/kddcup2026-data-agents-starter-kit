@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import csv
-import json
+from itertools import islice
 from pathlib import Path
 
 from data_agent_baseline.benchmark.schema import PublicTask
@@ -37,51 +37,50 @@ def list_context_tree(task: PublicTask, *, max_depth: int = 4) -> dict[str, obje
 
     walk(task.context_dir, 1)
     return {
-        "root": str(task.context_dir),
+        "root": ".",
         "entries": entries,
     }
 
 
 def read_csv_preview(task: PublicTask, relative_path: str, *, max_rows: int = 20) -> dict[str, object]:
     path = resolve_context_path(task, relative_path)
-    with path.open(newline="") as handle:
+    limit = max(1, min(max_rows, 20))
+    with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.reader(handle)
-        rows = list(reader)
-
-    if not rows:
-        return {
-            "path": relative_path,
-            "columns": [],
-            "rows": [],
-            "row_count": 0,
-        }
-
-    header = rows[0]
-    data_rows = rows[1:]
+        header = next(reader, [])
+        data_rows = list(islice(reader, limit + 1))
     return {
         "path": relative_path,
         "columns": header,
-        "rows": data_rows[:max_rows],
-        "row_count": len(data_rows),
+        "rows": data_rows[:limit],
+        "row_count": min(limit, len(data_rows)),
+        "truncated": len(data_rows) > limit,
     }
 
 
 def read_json_preview(task: PublicTask, relative_path: str, *, max_chars: int = 4000) -> dict[str, object]:
-    path = resolve_context_path(task, relative_path)
-    payload = json.loads(path.read_text())
-    preview = json.dumps(payload, ensure_ascii=False, indent=2)
-    return {
-        "path": relative_path,
-        "preview": preview[:max_chars],
-        "truncated": len(preview) > max_chars,
-    }
+    return read_doc_preview(task, relative_path, max_chars=min(2200, max_chars))
 
 
-def read_doc_preview(task: PublicTask, relative_path: str, *, max_chars: int = 4000) -> dict[str, object]:
+def read_doc_preview(task: PublicTask, relative_path: str, *, max_chars: int = 4000,
+                     query: str = "") -> dict[str, object]:
     path = resolve_context_path(task, relative_path)
-    text = path.read_text(errors="replace")
+    max_chars = max(1, min(max_chars, 4000))
+    with path.open(encoding="utf-8-sig", errors="replace") as handle:
+        if not query.strip():
+            text = handle.read(max_chars + 1)
+        else:
+            words = {w.strip(",.?").casefold() for w in query.split() if len(w) > 1}
+            hits = []
+            for number, line in enumerate(handle, 1):
+                lower = line.casefold()
+                positions = [lower.index(w) for w in words if w in lower]
+                if positions:
+                    start = max(0, min(positions) - 250)
+                    hits.append((-len(positions), number, line[start:start+950].strip()))
+            text = "\n".join(f"L{i}: {line}" for _, i, line in sorted(hits)[:8])
     return {
         "path": relative_path,
         "preview": text[:max_chars],
-        "truncated": len(text) > max_chars,
+        "truncated": bool(query.strip()) or len(text) > max_chars,
     }

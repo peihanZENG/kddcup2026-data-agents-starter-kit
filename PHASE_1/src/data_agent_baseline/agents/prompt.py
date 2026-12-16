@@ -56,5 +56,21 @@ def build_task_prompt(task: PublicTask) -> str:
 
 
 def build_observation_prompt(observation: dict[str, object]) -> str:
-    rendered = json.dumps(observation, ensure_ascii=False, indent=2)
+    rendered = json.dumps(observation, ensure_ascii=False, separators=(",", ":"))
+    if len(rendered) > 4500:
+        rendered = rendered[:4500] + "\n[truncated preview: use full source for computation]"
     return f"Observation:\n{rendered}"
+
+
+def summarize_steps(steps):
+    lines = []
+    for step in steps:
+        payload = step.observation.get("content", step.observation)
+        source = step.action_input.get("path") or step.action_input.get("sql", "")
+        evidence = {k: payload[k] for k in ("error", "truncated", "row_count", "columns",
+                                             "rows", "output", "preview") if k in payload}
+        line = json.dumps(evidence, ensure_ascii=False, separators=(",", ":"))
+        if len(line) > 320:
+            line = line[:320] + "… [partial]"
+        lines.append(f"{step.step_index} {step.action} {str(source)[:120]} ok={step.ok} {line}")
+    return "\nPrevious steps (summaries only):\n" + "\n".join(lines)

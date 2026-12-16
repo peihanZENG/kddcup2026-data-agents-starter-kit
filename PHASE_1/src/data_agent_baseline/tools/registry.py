@@ -56,7 +56,9 @@ def _read_json(task: PublicTask, action_input: dict[str, Any]) -> ToolExecutionR
 def _read_doc(task: PublicTask, action_input: dict[str, Any]) -> ToolExecutionResult:
     path = str(action_input["path"])
     max_chars = int(action_input.get("max_chars", 4000))
-    return ToolExecutionResult(ok=True, content=read_doc_preview(task, path, max_chars=max_chars))
+    return ToolExecutionResult(ok=True, content=read_doc_preview(
+        task, path, max_chars=max_chars, query=str(action_input.get("query", "")),
+    ))
 
 
 def _inspect_sqlite_schema(task: PublicTask, action_input: dict[str, Any]) -> ToolExecutionResult:
@@ -187,8 +189,9 @@ def create_default_tool_registry() -> ToolRegistry:
         ),
         "read_doc": ToolSpec(
             name="read_doc",
-            description="Read a text-like document inside context.",
-            input_schema={"path": "relative/path/to/file.md", "max_chars": 4000},
+            description="Preview a document or search its full text by optional keywords. "
+                        "Use query to find codes in knowledge.md or evidence in long documents.",
+            input_schema={"path": "relative/path/to/file.md", "query": "keywords", "max_chars": 4000},
         ),
         "read_json": ToolSpec(
             name="read_json",
