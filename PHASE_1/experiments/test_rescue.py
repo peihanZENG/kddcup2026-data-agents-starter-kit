@@ -5,6 +5,13 @@ from test_catalog import ContextFixture
 
 
 class RescueTest(ContextFixture):
+    def test_explicit_format(self):
+        from data_agent_baseline.tools.evidence import Passage
+        from data_agent_baseline.tools.facts import attributes
+        row = Passage("names.md", 1, "ABC", None,
+                      "Operational status as Legal within the Vintage play environment.")
+        self.assertEqual(attributes(row), {"format": "Vintage", "status": "Legal"})
+
     def simulate(self, *actions):
         (self.root / "records.md").write_text("Patient 123 was born in 2001.")
         read = '{"action":"read_doc","action_input":{"path":"records.md"}}'

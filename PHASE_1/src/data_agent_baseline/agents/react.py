@@ -143,7 +143,7 @@ class ReActAgent:
                 model_step = parse_model_step(raw_response)
                 payload = model_step.action_input
                 if rescue_start is not None:
-                    payload = rescue.validate(model_step, state.steps, rescue_start)
+                    payload = rescue.validate(model_step, state.steps, rescue_start, task.question)
                     if model_step.action == "missing_evidence":
                         state.failure_reason = "Missing evidence: " + payload["reason"][:400]
                         state.steps.append(StepRecord(

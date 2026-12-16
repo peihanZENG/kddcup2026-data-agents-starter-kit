@@ -15,6 +15,13 @@ def query(sql, value):
 
 
 class SemanticTest(TestCase):
+    def test_ordinal_and_ratio(self):
+        self.assertIn("inventory", guidance("Tally the color of the 2nd item."))
+        self.assertNotIn("inventory", guidance("Tally the frequency of the 2nd item."))
+        self.assertIn("multiplicative", guidance("How many times more than last year?"))
+        self.assertNotIn("multiplicative", guidance("How many times did they win?"))
+        self.assertIn("IS NOT NULL", guidance("What share has legal status?"))
+
     def test_rounding(self):
         original = query("SELECT AVG(price) FROM items", 12.345678)
         answer = {"columns": ["avg"], "rows": [["12.35"]]}

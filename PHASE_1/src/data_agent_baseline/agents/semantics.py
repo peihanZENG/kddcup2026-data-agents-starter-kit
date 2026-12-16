@@ -13,8 +13,30 @@ NAMES = re.compile(r"\bfull names?\b", re.I)
 QUERY = {"query_data", "execute_context_sql"}
 
 
+def category_list(question):
+    return (re.match(r"^\s*tally the (?:\w+ ){1,4}of (?:the )?\d+(?:th|st|nd|rd)\b",
+                     question, re.I)
+            and not re.search(r"\b(counts?|frequenc\w*|numbers?|how many|total|times)\b",
+                              question, re.I))
+
+
+def factor(question):
+    return re.search(r"\bhow many times\b.*\b(more|greater|higher|larger|less) than\b",
+                     question, re.I)
+
+
 def guidance(question: str) -> str:
     rules = []
+    if factor(question):
+        rules.append("A multiplicative comparison is SUM(first amount) / SUM(second amount), "
+                     "not the COUNT of pairs satisfying an inequality. Use a ratio of totals.")
+    if category_list(question):
+        rules.append("Treat the ordinal as a filter and tally the categorical field as an "
+                     "inventory. Output that single field once per distinct value in first "
+                     "appearance order. Use a CTE assigning row_number() over () as rn to "
+                     "the detail source before joining, GROUP BY the field ORDER BY min(rn). "
+                     "Do not output any counts. If classification is needed, check "
+                     "whether a document view has label and join entity_id to the parent key.")
     if RATIO.search(question):
         rules.append("Compute the requested ratio/average directly in SQL. Check both populations "
                      "and units. Count distinct entities before a join multiplies rows. "
@@ -35,6 +57,9 @@ def guidance(question: str) -> str:
     if NAMES.search(question):
         rules.append("For full names keep given and family names in separate original fields. "
                      "Membership in a table does not imply a particular job title or position.")
+    if re.search(r"\blegal status\b", question, re.I):
+        rules.append("If Legal is a named status, filter status explicitly to Legal. IS NOT NULL "
+                     "also includes banned or restricted values and changes the population.")
     if re.search(r"\bper (unit|item|piece)\b", question, re.I):
         rules.append("Verify whether price is total; derive per-unit price from quantity if needed.")
     if re.search(r"\b(related|districts?|regions?)\b", question, re.I):
@@ -106,6 +131,11 @@ def review(question, payload, steps):
     if not isinstance(columns, list) or not isinstance(rows, list):
         return ""
     reasons = []
+    if category_list(question) and len(columns) > 1:
+        reasons.append("The ordinal inventory asks for one categorical field only. "
+                       "Preserve first occurrence order, without an extra count column.")
+    if factor(question) and "/" not in sql and steps[-1].action in QUERY:
+        reasons.append("Verify a multiplicative comparison by dividing totals in SQL.")
     if not rows:
         reasons.append("Check source coverage, date format, key types and exact filter values. "
                        "If no evidence matches, keep the empty table.")

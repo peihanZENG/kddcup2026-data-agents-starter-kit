@@ -4,6 +4,7 @@ import re
 from collections import Counter
 
 from data_agent_baseline.agents.model import ModelMessage
+from data_agent_baseline.agents.semantics import factor
 from data_agent_baseline.tools.catalog import files
 from data_agent_baseline.tools.evidence import documents, passages
 from data_agent_baseline.tools.facts import extract
@@ -70,7 +71,7 @@ def decision_messages(task, state, context, start):
             ModelMessage(role="user", content="\n".join(lines))]
 
 
-def validate(step, steps, start):
+def validate(step, steps, start, question):
     payload = step.action_input
     if step.action == "query_data":
         sql = payload.get("sql")
@@ -82,6 +83,8 @@ def validate(step, steps, start):
         source = payload.get("source_step")
         if (type(source) is int and start < source <= len(steps)
                 and set(payload) == {"source_step"}):
+            if factor(question) and "/" not in steps[source - 1].action_input.get("sql", ""):
+                raise ValueError("Return a ratio using SUM(first) / SUM(second), not a count.")
             return payload
     if step.action == "missing_evidence" and isinstance(payload.get("reason"), str):
         if payload["reason"].strip():
