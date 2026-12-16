@@ -30,3 +30,12 @@ class ProjectionTest(unittest.TestCase):
         self.assertIs(project(q.replace("price", "quantity"), t), t)
         t["answer"]["rows"].append(["C", "D", "Blue paint", 55])
         self.assertIs(project(q, t), t)
+
+    def test_list_conjunction(self):
+        t = {"succeeded": True, "answer": {
+            "columns": ["given_name", "family_name", "item_description", "price"],
+            "rows": [["Y", "Z", "Apples, Pears, Grapes", 21]],
+        }}
+        q = "Give the full name of the buyer of apples, pears and grapes and include the price."
+        self.assertEqual(project(q, t)["answer"]["rows"], [["Y", "Z", 21]])
+        self.assertIs(project(q.replace("pears", "mangos"), t), t)

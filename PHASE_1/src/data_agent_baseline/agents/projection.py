@@ -61,7 +61,7 @@ def project(question, trace):
     for i, name in enumerate(names):
         if i in keep:
             continue
-        # Redundant subject labels must identify the exact entity named in the question.
+        # An exact subject label in a single-field request is an auxiliary column.
         if name == [subject, "name"] and not re.search(r"\b(?:name|and|or)\b", rest, re.I):
             continue
         # Require positive evidence that the entire column repeats a filter phrase.
@@ -69,7 +69,12 @@ def project(question, trace):
             values = {" ".join(words(str(row[i]))) for row in rows}
             if len(values) == 1:
                 value = values.pop()
-                if len(value.split()) >= 2 and f" {value} " in " " + " ".join(words(rest)) + " ":
+                phrase = " " + " ".join(words(rest)) + " "
+                if "," in rest and all("," in str(row[i]) for row in rows):
+                    # "a, b and c" and "a, b, c" can denote the same ordered list.
+                    phrase = phrase.replace(" and ", " ")
+                    value = value.replace(" and ", " ")
+                if len(value.split()) >= 2 and f" {value} " in phrase:
                     continue
         return trace
     return {
