@@ -122,11 +122,9 @@ class ToolRegistry:
     specs: dict[str, ToolSpec]
     handlers: dict[str, ToolHandler]
 
-    def describe_for_prompt(self, *, include: set[str] | None = None) -> str:
+    def describe_for_prompt(self) -> str:
         lines = []
         for name in sorted(self.specs):
-            if include is not None and name not in include:
-                continue
             spec = self.specs[name]
             lines.append(f"- {spec.name}: {spec.description}")
             lines.append(f"  input_schema: {spec.input_schema}")

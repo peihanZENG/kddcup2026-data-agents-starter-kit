@@ -91,23 +91,10 @@ class ReActAgent:
         self.system_prompt = system_prompt or REACT_SYSTEM_PROMPT
 
     def _build_messages(self, task: PublicTask, state: AgentRuntimeState) -> list[ModelMessage]:
-        stalled = (
-            sum(s.action == "read_doc" for s in state.steps) >= 4
-            and not any(s.action in {"execute_python", "query_data", "execute_context_sql"}
-                        for s in state.steps[-2:])
+        system_content = build_system_prompt(
+            self.tools.describe_for_prompt(),
+            system_prompt=self.system_prompt,
         )
-        instructions = self.system_prompt
-        if stalled:
-            instructions += (
-                "\nDocument preview budget reached. Use execute_python now to scan complete "
-                "documents with Python and extract evidence for every matching record, "
-                "or compute with SQL using established facts. Print concise computed results "
-                "and submit them with answer. Do not repeat previews or invent missing facts."
-            )
-        descriptions = self.tools.describe_for_prompt(
-            include={"answer", "execute_python", "query_data", "execute_context_sql"}
-        ) if stalled else self.tools.describe_for_prompt()
-        system_content = build_system_prompt(descriptions, system_prompt=instructions)
         messages = [ModelMessage(role="system", content=system_content)]
         content = build_task_prompt(task) + "\n" + state.inventory
         if len(state.steps) > 2:
