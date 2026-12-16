@@ -1,4 +1,5 @@
 from data_agent_baseline.agents.model import ScriptedModelAdapter
+from data_agent_baseline.agents.prompt import query_observation
 from data_agent_baseline.agents.react import ReActAgent
 from data_agent_baseline.agents.runtime import StepRecord
 from data_agent_baseline.agents.submission import resolve_answer
@@ -7,6 +8,15 @@ from test_catalog import ContextFixture
 
 
 class SubmissionTest(ContextFixture):
+    def test_adaptive_hint(self):
+        obs = {"content": {"row_count": 1, "truncated": False}}
+        self.assertIs(query_observation(obs, 1), obs)
+        obs["content"]["row_count"] = 21
+        self.assertEqual(query_observation(obs, 2)["source_step"], 2)
+        obs["content"]["truncated"] = True
+        self.assertIn("warning", query_observation(obs, 2))
+        self.assertNotIn("source_step", query_observation(obs, 2))
+
     def test_references(self):
         data = dict(columns=["id", "v"], rows=[[2, None], [1, 3], [1, 3]],
                     row_count=3, truncated=False)

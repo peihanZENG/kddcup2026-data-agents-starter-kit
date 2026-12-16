@@ -11,6 +11,7 @@ from data_agent_baseline.agents.prompt import (
     build_system_prompt,
     build_task_prompt,
     summarize_steps,
+    query_observation,
 )
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
@@ -128,7 +129,7 @@ class ReActAgent:
                     "content": tool_result.content,
                 }
                 if model_step.action in {"query_data", "execute_context_sql"}:
-                    observation = {"source_step": step_index, **observation}
+                    observation = query_observation(observation, step_index)
                 step_record = StepRecord(
                     step_index=step_index,
                     thought=model_step.thought,

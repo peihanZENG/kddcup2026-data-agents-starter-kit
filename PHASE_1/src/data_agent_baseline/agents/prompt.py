@@ -14,7 +14,7 @@ Rules:
 1. Use tools to inspect the available context before answering.
 2. Base your answer only on information you can observe through the provided tools.
 3. The task is complete only when you call the `answer` tool.
-4. Prefer `answer` with {"source_step":2,"columns":["field"]} to submit the complete result of a successful SQL step by its number. Otherwise provide literal `columns` and `rows`.
+4. The `answer` tool must receive a table with `columns` and `rows`.
 5. Always return exactly one JSON object with keys `thought`, `action`, and `action_input`.
 6. Always wrap that JSON object in exactly one fenced code block that starts with ```json and ends with ```.
 7. Do not output any text before or after the fenced JSON block.
@@ -28,9 +28,9 @@ Example response when you need to inspect the context:
 {"thought":"I should inspect the available files first.","action":"list_context","action_input":{"max_depth":4}}
 ```
 
-Example when SQL result source_step 3 contains the requested column. Submit its rows directly:
+Example response when you have the final answer:
 ```json
-{"thought":"Use all rows of the verified query.","action":"answer","action_input":{"source_step":3,"columns":["average_long_shots"]}}
+{"thought":"I have the final result table.","action":"answer","action_input":{"columns":["average_long_shots"],"rows":[["63.5"]]}}
 ```
 """.strip()
 
@@ -53,6 +53,24 @@ def build_task_prompt(task: PublicTask) -> str:
         "All tool file paths are relative to the task context directory. "
         "When you have the final table, call the `answer` tool."
     )
+
+
+def query_observation(observation, step_index):
+    result = observation["content"]
+    if result["truncated"]:
+        return {"warning": "Partial SQL result. Increase limit or aggregate before submitting.",
+                **observation}
+    if result["row_count"] > 20 or len(json.dumps(
+        observation, ensure_ascii=False, separators=(",", ":")
+    )) > 4500:
+        return {
+            "source_step": step_index,
+            "answer_option": "For this complete stored table, answer accepts "
+                             "source_step and columns instead of literal rows. "
+                             "Use exact field names. All stored rows will be submitted.",
+            **observation,
+        }
+    return observation
 
 
 def build_observation_prompt(observation: dict[str, object]) -> str:
