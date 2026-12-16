@@ -59,6 +59,10 @@ For documents other than `knowledge.md`, use the relation names shown in the inv
 
 The agent may request one additional check of a risky answer within the step budget. Inspect `review_answer` and `precision_restored` in the local trace. Use `uv run python experiments/run_dev.py <new_id> --panel prose` for document tasks or `--panel semantic` for structured diagnostics. Pass the same panel option to the offline evaluator. Use `--remaining` with a full run to exclude both panels.
 
+The overlapping long-table panel uses `--panel long`. For explicit record enumeration the agent may store up to 500 rows and use a programmatic answer step when two complete results agree on a unique identifier set. Inspect `programmatic` and `source_steps` in that observation. Identical keys do not guarantee correct filters. Header and projection changes are logged under `normalization` and `projection`.
+
+To replay final output transformations on a complete unnormalized run, use `uv run python experiments/replay.py artifacts/runs/<source> <new_id>`. Add `--projection-only` for previously normalized V9 traces. Replay inherits the source inference usage and timings and makes no model requests.
+
 ## Dataset
 
 The public demo dataset lives under `data/public/input/`. Each task directory follows this structure:

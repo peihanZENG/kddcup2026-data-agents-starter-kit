@@ -66,7 +66,11 @@
 
 这些标识和属性是规则推断，覆盖数量不能证明含义正确。对高风险候选表，Agent 最多追加一次语义复核，计入步数限制。轨迹中可以检查 `review_answer` 和 `precision_restored`。
 
+最终写出时会核对直接来源列名、未排序的唯一标识集合以及明确指定的请求字段，改动在轨迹的 `normalization` 和 `projection` 中可查。对于明确的全量记录枚举，默认查询可保留最多 500 行。若两种查询返回一致且完整的唯一标识集合，程序可调用一次 `answer`，轨迹中记为 `programmatic`，并保留两个查询步骤号。该步骤占用步数，不产生模型调用。两次查询仍可能共用错误的筛选条件。
+
 运行 `uv run python experiments/run_dev.py <新运行名> --panel prose` 可单独复测文档题，结构化诊断题用 `--panel semantic`。在离线评测命令中附加相同参数。对完整运行可用 `--remaining` 分析两个面板之外的题目。
+
+长表专项使用 `--panel long`，与其他组有交集。离线回放 `uv run python experiments/replay.py artifacts/runs/<原始运行名> <新运行名>` 仅执行最终表格变换，输入须为尚未做列名归一的完整轨迹。对已有 V9 结果加 `--projection-only` 仅检查请求字段。回放继承原始用量与内部耗时，不能与独立实跑相加。
 
 ## 数据集
 
