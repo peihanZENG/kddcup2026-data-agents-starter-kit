@@ -16,6 +16,7 @@ from data_agent_baseline.agents.prompt import (
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents.submission import resolve_answer
+from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
 from data_agent_baseline.tools.catalog import catalog
 from data_agent_baseline.tools.query import relations
@@ -115,19 +116,32 @@ class ReActAgent:
 
     def run(self, task: PublicTask) -> AgentRunResult:
         state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
+        state.inventory += guidance(task.question)
         for step_index in range(1, self.config.max_steps + 1):
             raw_response = self.model.complete(self._build_messages(task, state))
             try:
                 model_step = parse_model_step(raw_response)
                 payload = model_step.action_input
+                precision_restored = False
                 if model_step.action == "answer":
                     payload = resolve_answer(payload, state.steps)
+                    if "source_step" not in model_step.action_input:
+                        checked = precision_fix(task.question, payload, state.steps)
+                        precision_restored = checked is not payload
+                        payload = checked
+                    if step_index <= self.config.max_steps - 2:
+                        feedback = review(task.question, payload, state.steps)
+                        if feedback:
+                            state.steps.append(review_step(step_index, raw_response, feedback))
+                            continue
                 tool_result = self.tools.execute(task, model_step.action, payload)
                 observation = {
                     "ok": tool_result.ok,
                     "tool": model_step.action,
                     "content": tool_result.content,
                 }
+                if precision_restored:
+                    observation["precision_restored"] = True
                 if model_step.action in {"query_data", "execute_context_sql"}:
                     observation = query_observation(observation, step_index)
                 step_record = StepRecord(

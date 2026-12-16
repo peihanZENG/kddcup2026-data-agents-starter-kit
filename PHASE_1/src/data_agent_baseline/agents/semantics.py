@@ -1,0 +1,138 @@
+"""Question-level checks and a bounded second look at risky submissions."""
+from __future__ import annotations
+
+import re
+from decimal import Decimal, InvalidOperation
+
+from data_agent_baseline.agents.runtime import StepRecord
+
+RATIO = re.compile(r"\b(percentage|percent|ratio|how many times|average|mean|proportion)\b", re.I)
+PRECISION = re.compile(r"\b(round(?:ed|ing)?|decimal places?|significant digits?|nearest)\b", re.I)
+EXTREME = re.compile(r"\b(lowest|highest|least|most|smallest|largest|maximum|minimum)\b", re.I)
+NAMES = re.compile(r"\bfull names?\b", re.I)
+QUERY = {"query_data", "execute_context_sql"}
+
+
+def guidance(question: str) -> str:
+    rules = []
+    if RATIO.search(question):
+        rules.append("Compute the requested ratio/average directly in SQL. Check both populations "
+                     "and units. Count distinct entities before a join multiplies rows. "
+                     "For ownership use the actual actor key, not other people's actions on their items.")
+        if not PRECISION.search(question):
+            rules.append("Keep full numeric precision. No ROUND or display formatting.")
+    if EXTREME.search(question):
+        rules.append("Separate the ranking metric from the requested output. Return the requested "
+                     "entity or field alone unless the metric is explicitly requested. Check ties.")
+    if NAMES.search(question):
+        rules.append("For full names keep given and family names in separate original fields. "
+                     "Membership in a table does not imply a particular job title or position.")
+    if re.search(r"\bper (unit|item|piece)\b", question, re.I):
+        rules.append("Verify whether price is total; derive per-unit price from quantity if needed.")
+    if re.search(r"\b(related|districts?|regions?)\b", question, re.I):
+        rules.append("Filter the specified geographic field by the complete place name. "
+                     "Do not widen it to unrelated levels or partial place names. "
+                     "Check the grain of precomputed averages before averaging again.")
+    if re.search(r"\b(list|give|identify)\b", question, re.I) and re.search(
+        r"\b(all|every)\b", question, re.I
+    ):
+        rules.append("List only requested columns. When asked to enumerate records without "
+                     "named fields, select the record identifier, not every attribute.")
+    return "\nAnswer checks: " + " ".join(rules) if rules else ""
+
+
+def latest_query(steps):
+    for step in reversed(steps):
+        if step.ok and step.action in QUERY:
+            return step
+    return None
+
+
+def rounded_copy(short, original):
+    """Check that the submitted decimal really is a rounded copy of the observed number."""
+    try:
+        a, b = Decimal(str(short)), Decimal(str(original))
+        if not a.is_finite() or not b.is_finite() or a == b:
+            return False
+        if not -14 <= a.as_tuple().exponent <= -1:
+            return False
+        return b.quantize(a) == a
+    except InvalidOperation:
+        return False
+
+
+def precision_fix(question, payload, steps):
+    """Only repair presentation loss for an aligned single-row aggregate projection."""
+    if not RATIO.search(question) or PRECISION.search(question):
+        return payload
+    step = latest_query(steps)
+    if step is None or step is not steps[-1]:
+        return payload
+    result = step.observation["content"]
+    sql = step.action_input.get("sql", "")
+    if result["truncated"] or not re.search(r"\b(avg|sum|count)\s*\(|/", sql, re.I):
+        return payload
+    rows, source = payload.get("rows"), result["rows"]
+    if not (isinstance(rows, list) and len(rows) == len(source) == 1
+            and isinstance(rows[0], list) and len(rows[0]) == len(source[0])):
+        return payload
+    pairs = list(zip(rows[0], source[0]))
+    if any(rounded_copy(a, b) for a, b in pairs) and all(
+        str(a) == str(b) or rounded_copy(a, b) for a, b in pairs
+    ):
+        return {**payload, "rows": [list(source[0])]}
+    return payload
+
+
+def review(question, payload, steps):
+    """Flag ambiguity. Never reject a verified empty set or a legitimate duplicate twice."""
+    if any(s.action == "review_answer" for s in steps):
+        return ""
+    step = latest_query(steps)
+    if not step:
+        return ""
+    sql = step.action_input.get("sql", "")
+    result = step.observation["content"]
+    columns = payload.get("columns")
+    rows = payload.get("rows")
+    if not isinstance(columns, list) or not isinstance(rows, list):
+        return ""
+    reasons = []
+    if not rows:
+        reasons.append("Check source coverage, date format, key types and exact filter values. "
+                       "If no evidence matches, keep the empty table.")
+    if (len(columns) > 1 and EXTREME.search(question)
+            and not re.search(r"\b(and|include|along with)\b", question, re.I)):
+        reasons.append("Remove ranking or supporting columns unless requested.")
+    if NAMES.search(question) and any(
+        re.search(r"full.?name|member.?name", str(c), re.I) for c in columns
+    ):
+        reasons.append("Verify whether source names have separate fields and preserve them.")
+    if re.search(r"\b(position|role|title)\b\s*=", sql, re.I) and not re.search(
+        r"\b(position|role|title|rank(?:ed)?|finish(?:ed)?)\b", question, re.I
+    ):
+        reasons.append("Check for an invented role or position filter.")
+    if RATIO.search(question) and not PRECISION.search(question):
+        if re.search(r"\bround\s*\(", sql, re.I):
+            reasons.append("Recompute with no rounding and preserve the raw value.")
+        if not re.search(r"/|\bavg\s*\(", sql, re.I):
+            reasons.append("Check the denominator, units and join grain. Verify the final "
+                           "arithmetic with a query rather than mental calculation.")
+    if result.get("truncated") and len(rows) >= result["row_count"]:
+        reasons.append("The last query was truncated. Verify full coverage and requery if needed.")
+    if len(rows) > 20 and len(columns) > 2:
+        reasons.append("Check the requested projection. For a list of records prefer only "
+                       "the identifier. Use source_step and exact columns without literal rows.")
+    return " ".join(reasons)
+
+
+def review_step(index, response, feedback):
+    return StepRecord(
+        step_index=index, thought="", action="review_answer", action_input={},
+        raw_response=response, ok=True,
+        observation={"ok": True, "tool": "review_answer", "content": {
+            "status": "candidate not yet submitted",
+            "check": feedback,
+            "next": "Correct the answer or confirm it by submitting again with answer.",
+        }},
+    )
