@@ -14,6 +14,8 @@ English | [中文](README.zh.md)
 >
 > The [optimization summary in Chinese](OPTIMIZATION_SUMMARY.md) covers document extraction, evidence linking, semantic checks and the 50-task public evaluations.
 
+For a serial local run with validated checkpoints, use `uv run python experiments/run_dev.py my_run --full` with one worker. After an interruption, ensure the original process has exited and append `--resume` to the same command. Evaluate the completed run with `uv run python experiments/evaluate.py artifacts/runs/my_run`. The [competition rules](https://dataagent.top/rules) require a header but ignore its labels. Use `columns_full` and `mean_column_recall` for local column diagnostics. These exclude any special handling for split names and do not assume a penalty weight.
+
 ## Overview
 
 | Item | Value |

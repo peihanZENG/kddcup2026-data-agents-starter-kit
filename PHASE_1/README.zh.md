@@ -55,6 +55,19 @@
 
 6. 仅在公开集运行结束后，执行 `uv run python experiments/evaluate.py artifacts/runs/<run_id>`。加 `--against artifacts/runs/<base_id>` 可比较逐题得失。评测结果位于该目录的 `evaluation.json`。提交率和严格匹配率均为本地诊断指标。
 
+## 串行续跑与列值诊断
+
+从 `PHASE_1` 运行下列命令可在每题完成后校验并保存进度。保持配置中的 `max_workers=1`，使用新的运行编号。专项复测可将 `--full` 换成 `--panel residual`。
+
+```powershell
+uv run python experiments/run_dev.py my_run --full
+uv run python experiments/evaluate.py artifacts/runs/my_run
+```
+
+中断后先确认旧进程已退出，再用原命令追加 `--resume`。输入、推理源码、任务选择、模型名、温度和运行预算必须一致。已发布的失败题也会跳过。若只运行专项，评价时加同名 `--panel`，评价仅在推理结束后执行。
+
+[官方规则](https://dataagent.top/rules)要求 CSV 有表头，列名本身不参与评分。本地 `columns_full` 统计规范化后完全匹配且没有额外列的题数，`mean_column_recall` 为逐题召回率的均值。保留整行比较以检验不同字段是否仍正确配对。没有套用未确认的惩罚系数或合并姓名的特殊规则。详见[优化小结](OPTIMIZATION_SUMMARY.md)。
+
 ## 文档查询与答案复核
 
 除 `knowledge.md` 外，文档会在当前题的 DuckDB 查询中生成关系。用文件主名查实体表，发生名称冲突时以目录里显示的别名为准。举例来说，两份文件都含有编号时，先检查是否代表同一类对象，再用 `entity_id` 连接。不要将多次观测直接当作多个实体计数。
