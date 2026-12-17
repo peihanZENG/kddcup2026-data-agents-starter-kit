@@ -136,6 +136,22 @@ def _run_single_task_in_subprocess(task_id: str, config: AppConfig, queue: multi
         )
 
 
+def _stop_worker(process):
+    """Windows may deny termination while a worker is already exiting."""
+    for stop in (process.terminate, process.kill):
+        if not process.is_alive():
+            return
+        try:
+            stop()
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            pass
+        process.join(timeout=1.0)
+    if process.is_alive():
+        raise RuntimeError("Timed-out task worker is still running. Stop before resuming.")
+
+
 def _run_single_task_with_timeout(*, task_id: str, config: AppConfig) -> dict[str, Any]:
     timeout_seconds = config.run.task_timeout_seconds
     if timeout_seconds <= 0:
@@ -159,11 +175,7 @@ def _run_single_task_with_timeout(*, task_id: str, config: AppConfig) -> dict[st
 
     process.join(timeout=max(0.0, deadline - perf_counter()))
     if process.is_alive():
-        process.terminate()
-        process.join(timeout=1.0)
-        if process.is_alive():
-            process.kill()
-            process.join()
+        _stop_worker(process)
         return _failure_run_result_payload(task_id, f"Task timed out after {timeout_seconds} seconds.")
 
     if result is None:
