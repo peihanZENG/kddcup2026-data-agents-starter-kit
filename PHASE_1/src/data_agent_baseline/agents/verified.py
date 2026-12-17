@@ -10,10 +10,11 @@ from data_agent_baseline.agents.semantics import factor
 
 def ratio_field(columns, rows):
     names = [c.casefold() for c in columns]
-    if (len(rows) != 1 or len(names) != 3 or names.count("ratio") != 1
-            or sum(c.endswith("_total") for c in names) != 2):
+    ratios = [i for i, name in enumerate(names) if name == "ratio" or name.endswith("_ratio")]
+    if (len(rows) != 1 or len(names) != 3 or len(ratios) != 1
+            or sum(c.endswith(("_total", "_amount")) for c in names) != 2):
         return None
-    pos = names.index("ratio")
+    pos = ratios[0]
     try:
         values = [Decimal(str(v)) for v in rows[0]]
         a, b = [v for i, v in enumerate(values) if i != pos]
@@ -59,6 +60,17 @@ def verify(question, trace):
     if (factor(question) and not re.search(r"\b(and|also|include|both|show|along)\b", question, re.I)
             and "/" in sql and columns == result["columns"] and rows == result["rows"]):
         keep = ratio_field(columns, rows)
+    metric = re.search(
+        r"\bgive their (\w+)(?: status)? (?:in|during|for) (?:the )?"
+        r"[a-z]+ (?:of )?\d{4}\s*[?.]?$", question, re.I)
+    if (metric and len(columns) > 1 and columns == result["columns"] and rows == result["rows"]
+            and not re.search(r"\b(and|include|along|also|show|list)\b", question, re.I)):
+        names = [c.casefold() for c in columns]
+        field = metric[1].casefold()
+        if (names.count(field) == 1 and all(
+                c == field or c in {"customerid", "customer_id", "date", "yearmonth"}
+                for c in names)):
+            keep = names.index(field)
     match = re.fullmatch(
         r"what is (?:his|her|their|the) (\w+) of the (\w+) (?:who|that|whose) [^?]+[?]?",
         question.strip(), re.I,

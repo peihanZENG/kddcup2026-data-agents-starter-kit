@@ -14,6 +14,20 @@ def trace(sql, columns, rows):
 
 
 class VerifiedTest(unittest.TestCase):
+    def test_amount_aliases_and_period(self):
+        q = "How many times was April more than May?"
+        cols = ["april_amount", "may_amount", "times_ratio"]
+        t = trace("SELECT a / b FROM amounts", cols, [[9, 4, 2.25]])
+        self.assertEqual(project(q, t)["answer"]["rows"], [[2.25]])
+        self.assertIs(project(q + " Include both amounts.", t), t)
+        q = "Give their consumption status in March of 2024."
+        t = trace("SELECT CustomerID, Consumption FROM totals",
+                  ["CustomerID", "Consumption"], [[1, 9], [2, 9]])
+        self.assertEqual(project(q, t)["answer"]["rows"], [[9], [9]])
+        self.assertIs(project("Also " + q, t), t)
+        t["steps"][0]["observation"]["content"]["truncated"] = True
+        self.assertIs(project(q, t), t)
+
     def test_supporting_totals(self):
         q = "How many times was revenue in Q1 more than Q2?"
         cols = ["q1_total", "q2_total", "ratio"]
