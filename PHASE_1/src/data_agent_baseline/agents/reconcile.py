@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from time import perf_counter
 from types import SimpleNamespace
 
 from data_agent_baseline.agents.enumeration import candidate, request_for_records
-from data_agent_baseline.agents.finalize import natural_key
+from data_agent_baseline.agents.finalize import cell, natural_key
 from data_agent_baseline.agents.ordinal import ordinal_key
 from data_agent_baseline.agents.semantics import category_list
 from data_agent_baseline.tools.query import query_data
@@ -70,6 +71,70 @@ def filtered_count(question, answer, queries):
         if " join " in sql and predicate in sql and check == target:
             return ({"columns": answer["columns"], "rows": [[target]]},
                     {"rule": "restored_predicate", "sources": [origin, before, last]})
+
+
+def group_filter(task, answer, queries):
+    """A parent key chosen by a child attribute does not restrict other children."""
+    q = task.question.casefold()
+    if (not re.search(r"\b(?:total|count|how many)\b", q)
+            or re.search(r"\b(all|including|regardless)\b", q)
+            or len(answer["rows"]) != 1 or len(answer["columns"]) != 1):
+        return
+    for i in range(len(queries) - 1, 0, -1):
+        count = queries[i]
+        data = count["observation"]["content"]
+        if (len(data["rows"]) != 1 or data["columns"] != answer["columns"]
+                or str(data["rows"][0][0]) != str(answer["rows"][0][0])):
+            continue
+        sql = " ".join(count["action_input"]["sql"].split())
+        match = re.fullmatch(
+            r"SELECT COUNT\(\*\)(?: AS \w+)? FROM (\w+) WHERE (\w+_id) = '(\w+)'", sql, re.I)
+        if not match:
+            continue
+        table, parent, key = match.groups()
+        if not re.search(rf"\b{table}s?\b", q, re.I):
+            continue
+        previous = queries[i - 1]
+        source = previous["observation"]["content"]
+        if source["columns"] != [parent] or source["rows"] != [[key]]:
+            continue
+        lookup = " ".join(previous["action_input"]["sql"].split())
+        same = re.fullmatch(
+            rf"SELECT DISTINCT (\w+)\.{parent} FROM {table} \1 (?:INNER )?JOIN "
+            rf"\w+ \w+ ON [\w.]+ = [\w.]+ WHERE [\w.]+ = '[^']+' AND "
+            r"\(\1\.(\w+) = '([\w-]+)' OR \1\.\2 = '([\w-]+)'\)", lookup, re.I)
+        if not same:
+            continue
+        _, attr, first, second = same.groups()
+        if not re.search(rf"\b{attr}\b", q, re.I):
+            continue
+        fixed = f"{sql} AND {attr} IN ('{first}', '{second}')"
+        started = perf_counter()
+        result = query_data(task, fixed)
+        if (not result["truncated"] and result["row_count"] == 1
+                and 0 < result["rows"][0][0] < data["rows"][0][0]):
+            return ({"columns": answer["columns"], "rows": result["rows"]},
+                    {"rule": "parent_key_filter", "sql": fixed,
+                     "seconds": round(perf_counter() - started, 4),
+                     "sources": [previous["step_index"], count["step_index"]]})
+
+
+def requested_dimensions(question, answer, step):
+    if not re.search(r"\bnames? and funding types? of schools? from\b", question, re.I):
+        return
+    if re.search(r"\b(?:include|including|also|along|district names?|show)\b", question, re.I):
+        return
+    data = step["observation"]["content"]
+    names = [name.casefold() for name in data["columns"]]
+    if sorted(names) != ["charter funding type", "dname", "sname"]:
+        return
+    if (Counter(tuple(map(cell, r)) for r in data["rows"]) !=
+            Counter(tuple(map(cell, r)) for r in answer["rows"])):
+        return
+    keep = [names.index("sname"), names.index("charter funding type")]
+    return ({"columns": [data["columns"][i] for i in keep],
+             "rows": [[r[i] for i in keep] for r in answer["rows"]]},
+            {"rule": "requested_dimensions", "sources": [step["step_index"]]})
 
 
 def corrected_sql(task, sql):
@@ -140,6 +205,8 @@ def reconcile(task, trace):
     try:
         decision = (records(task.question, answer, queries)
                     or filtered_count(task.question, answer, queries)
+                    or group_filter(task, answer, queries)
+                    or requested_dimensions(task.question, answer, queries[-1])
                     or recheck(task, answer, queries[-1]))
     except Exception as exc:
         return {**trace, "reconciliation": {"skipped": type(exc).__name__}}

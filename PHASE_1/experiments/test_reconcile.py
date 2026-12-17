@@ -18,6 +18,27 @@ def trace(queries):
 
 
 class ReconciliationTest(TestCase):
+    def test_dimensions(self):
+        q = "List names and funding types of schools from a district."
+        t = trace([query(1, "SELECT * FROM x", [["A", "D", None]],
+                         ["sname", "dname", "Charter Funding Type"])])
+        self.assertEqual(reconcile(SimpleNamespace(question=q), t)["answer"]["rows"], [["A", None]])
+        self.assertIs(reconcile(SimpleNamespace(question=q + " Include district names."), t), t)
+
+    def test_child_filter(self):
+        q = SimpleNamespace(question="Count items of color red or blue.")
+        t = trace([query(1, "SELECT DISTINCT a.box_id FROM item a JOIN boxes b ON "
+                         "a.box_id = b.id WHERE b.flag = 'Y' AND (a.color = 'r' OR a.color = 'b')",
+                         [["ABC"]], ["box_id"]),
+                   query(2, "SELECT COUNT(*) AS n FROM item WHERE box_id = 'ABC'", [[7]], ["n"])])
+        with patch("data_agent_baseline.agents.reconcile.query_data") as run:
+            run.return_value = {"truncated": False, "row_count": 1, "rows": [[3]]}
+            self.assertEqual(reconcile(q, t)["answer"]["rows"], [[3]])
+            self.assertIn("color IN ('r', 'b')", run.call_args.args[1])
+            t["steps"][0]["observation"]["content"]["rows"] = [["OTHER"]]
+            self.assertIs(reconcile(q, t), t)
+            self.assertEqual(run.call_count, 1)
+
     def test_enumeration(self):
         task = SimpleNamespace(question="List all orders in zone 2.")
         sql = "SELECT order_id, zone FROM orders WHERE zone=2"
