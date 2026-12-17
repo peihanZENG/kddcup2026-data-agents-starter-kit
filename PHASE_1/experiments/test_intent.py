@@ -4,6 +4,18 @@ from data_agent_baseline.agents.intent import conflict, drift, intent
 
 
 class IntentTest(TestCase):
+    def test_filter_provenance(self):
+        from data_agent_baseline.agents.intent import missing_bound
+        q = "List schools in districts where math score exceeds 530."
+        sql = "select sname from satscores where "
+        self.assertFalse(missing_bound(q, sql + "s.AvgScrMath > 530"))
+        for expr in ("year = 530", "AvgScrMath >= 530", "AvgScrRead > 530",
+                     "AvgScrMath > 5300", "note='AvgScrMath > 530'"):
+            self.assertIn("AvgScrMath > 530", conflict(q, sql + expr, ["sname"]))
+        bad = "SELECT b.category AS type, SUM(cost) FROM expense JOIN budget b ON true"
+        self.assertTrue(conflict("Event type and total", bad, []))
+        self.assertFalse(conflict("Event type and total", bad.replace("b.category", "e.type"), []))
+
     def test_population(self):
         q = "Number of objects with legal status?"
         self.assertTrue(conflict(q, "SELECT count(*) FROM t WHERE status IS NOT NULL", []))

@@ -7,6 +7,13 @@ from test_catalog import ContextFixture
 
 
 class QueryTest(ContextFixture):
+    def test_undefined_unit_price(self):
+        src = "(VALUES (10, 0), (12, 3), (50, 2)) AS sales(price, amount)"
+        result = query_data(self.task, f"SELECT price FROM {src} WHERE price/amount > 5")
+        self.assertEqual(result["rows"], [[50]])
+        self.assertEqual(query_data(self.task, "SELECT 1/0, 0/0, 5/2")["rows"],
+                         [[None, None, 2.5]])
+
     def test_join(self):
         (self.root / "x.csv").write_text("id,code\n1,001\n2,002\n2,002\n")
         sql = "SELECT code,v,label FROM x JOIN y USING(id) JOIN things USING(id) ORDER BY code"

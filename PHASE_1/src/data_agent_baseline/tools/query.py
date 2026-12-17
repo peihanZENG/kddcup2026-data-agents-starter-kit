@@ -112,6 +112,8 @@ def query_data(task, sql: str, limit: int = 50):
     identifiers = {word.lower() for word in re.findall(r"\w+", sql)}
     selected = [s for s in sources(task) if s[0].lower() in identifiers]
     with duckdb.connect(config={"threads": 2}) as conn:
+        # Match SQLite division by zero. Undefined unit prices must not pass lower bounds.
+        conn.execute("SET ieee_floating_point_ops=false")
         conn.execute("SET allowed_paths=?", [[p.as_posix() for _, _, p, _, f in selected if f is None]])
         conn.execute("SET enable_external_access=false")
         conn.execute("SET lock_configuration=true")

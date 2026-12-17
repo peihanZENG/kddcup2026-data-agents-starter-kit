@@ -48,12 +48,28 @@ def intent(question, inventory):
         hints.append("Check the exact source field type before substituting a related table's "
                      "category. For a total grouped by type compute SUM over filtered detail rows "
                      "using SQL, not separate values per budget category.")
+        if "event" in q and "event_id" in inventory and "link_to_event" in inventory:
+            hints.append("Use the event table as the source of type. Join through "
+                         "budget.link_to_event = event.event_id, then GROUP BY event.type. "
+                         "Renaming category AS type does not make it the type attribute.")
+    if "per unit" in q and "Price" in inventory and "Amount" in inventory:
+        hints.append("Exclude zero quantities. Calculate Price / NULLIF(Amount,0). "
+                     "When selecting people, join a distinct set of customer IDs to the "
+                     "requested period. Return only the named measure, one row per person.")
+    if "average monthly" in q and "Consumption" in inventory:
+        hints.append("Check coverage by month and distinguish averages per customer from "
+                     "totals across customers. Check knowledge.md for the metric definition "
+                     "before aggregating, including how partial years should be treated.")
     if ("average" in q and "bond" in q and "bond_id" in inventory and "atom_id2" in inventory):
         hints.append("Check for reverse edges in the connection table. Count distinct bond_id "
                      "per atom before averaging across atoms. Do not count both directions twice.")
     if ("district" in q and "county" not in q and "dname" in inventory and "cname" in inventory):
         hints.append("Use only dname (district name) for district matching. cname means county. "
                      "Use the precomputed score at the requested entity grain, not a second AVG.")
+        if metric := score_bound(q):
+            hints.append(f"Keep WHERE {metric} on each school, together with the district "
+                         "predicate. Use the school code for joins. Project each requested "
+                         "field once. The average describes the filter, not the output.")
     if ("votes" in q and "posts" in q and re.search(r"\bUserId[=:]", inventory)
             and re.search(r"\bOwnerUserId[=:]", inventory)
             and re.search(r"\b(his|her|their|own|cast)\b", q)
@@ -66,6 +82,28 @@ def intent(question, inventory):
         hints.append("The comment itself is its Text. Return that exact column by source_step. "
                      "Compare CSV scores numerically using CAST, not lexicographically.")
     return "\nSchema checks: " + " ".join(hints) if hints else ""
+
+
+def score_bound(question):
+    if not ("school" in question and "district" in question and "score" in question):
+        return ""
+    subject = re.search(r"\b(math|reading|writing)\b", question)
+    bound = re.search(r"\b(exceeds?|above|over|below|less than)\s+(\d+(?:\.\d+)?)\b", question)
+    if not subject or not bound:
+        return ""
+    suffix = {"math": "Math", "reading": "Read", "writing": "Write"}[subject[1]]
+    op = "<" if bound[1] in {"less than", "below"} else ">"
+    return f"AvgScr{suffix} {op} {bound[2]}"
+
+
+def missing_bound(question, sql):
+    condition = score_bound(question.casefold())
+    if not condition:
+        return ""
+    field, op, value = condition.split()
+    actual = re.sub(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S).replace('"', "")
+    match = rf"\b{field}\b\s*{op}\s*{re.escape(value)}(?:\.0+)?(?![\d.])"
+    return "" if re.search(match, actual, re.I) else condition
 
 
 def conflict(question, sql, columns):
@@ -92,6 +130,9 @@ def conflict(question, sql, columns):
         return ("Remove the county match including LOWER(cname). Discard the resulting list. "
                 "Use dname ILIKE with the named place only. Apply the given threshold to the "
                 "school-level score field directly, and join schools by code.")
+    if "satscores" in s and "sname" in s and (bound := missing_bound(q, sql)):
+        return (f"Missing school-level comparison {bound}. Keep this predicate even after "
+                "the district names have been resolved. Apply both filters in the final query.")
     if (input_order(q) and re.search(r"\border\s+by\s+[\w.]+(?:\s+asc)?\s*;?$", s)
             and not re.search(r"\b(distinct|group|limit|offset|over)\b", s)):
         return "The list has no sort request. Re-run the same projection without ORDER BY."
@@ -105,7 +146,7 @@ def conflict(question, sql, columns):
                 "the entire filtered name column and no rows from the previous search.")
     if (re.search(r"\btype\b", q) and "category" not in q and "budget" in s
             and "category" in s and "expense" in s and "event" in q and "sum(" in s
-            and not re.search(r"\btype\b", s)):
+            and not re.search(r"\btype\b", re.sub(r"\bas\s+type\b", "", s))):
         return ("Check the linked event table for the requested type field. Recompute using "
                 "event.type and SUM(CAST(cost AS DOUBLE)) grouped by event.type only. "
                 "Budget category would split the requested total.")

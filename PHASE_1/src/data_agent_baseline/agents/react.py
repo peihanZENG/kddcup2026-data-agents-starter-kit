@@ -18,7 +18,7 @@ from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
 from data_agent_baseline.agents.ordinal import ordinal_hint
-from data_agent_baseline.agents.intent import conflict, intent
+from data_agent_baseline.agents.intent import conflict, intent, missing_bound
 from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
@@ -180,6 +180,17 @@ class ReActAgent:
                 if model_step.action in {"query_data", "execute_context_sql"}:
                     observation = query_observation(observation, step_index)
                     warning = conflict(task.question, str(payload["sql"]), tool_result.content["columns"])
+                    if warning and missing_bound(task.question, str(payload["sql"])):
+                        for old in reversed(state.steps):
+                            if old.action != "query_data" or not old.ok:
+                                continue
+                            data = old.observation["content"]
+                            if (not data["truncated"] and data["row_count"] and
+                                    not missing_bound(task.question, old.action_input["sql"])):
+                                warning += (f" Check step {old.step_index} which used this comparison. "
+                                            "Reuse it by source_step with requested columns only "
+                                            "if all other filters and fields are correct.")
+                                break
                     if warning:
                         observation = {"semantic_check": warning, **observation}
                 step_record = StepRecord(
