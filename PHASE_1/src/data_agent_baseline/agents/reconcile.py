@@ -195,6 +195,44 @@ def recheck(task, answer, step):
     return answer, {**audit, "skipped": "unverified result shape or arithmetic"}
 
 
+def percentage_projection(question, trace):
+    """Keep an existing percentage only when its two auxiliary counts verify it."""
+    if (not trace.get("succeeded") or "percentage_projection" in trace
+            or not re.match(r"\s*(what|which) percentage of\b", question, re.I)
+            or re.search(r"\b(and (?:how|what|the number|give|show|list)|also|include|"
+                         r"including|alongside|count|counts|how many|together)\b", question, re.I)):
+        return trace
+    answer, steps = trace["answer"], trace["steps"]
+    columns = answer["columns"]
+    if len(columns) != 3 or len(answer["rows"]) != 1 or not steps or steps[-1]["action"] != "answer":
+        return trace
+    ref = steps[-1]["action_input"].get("source_step")
+    if type(ref) is not int or not 1 <= ref < len(steps):
+        return trace
+    step = steps[ref - 1]
+    if not complete(step) or "/" not in step["action_input"]["sql"]:
+        return trace
+    source = step["observation"]["content"]
+    if source["columns"] != columns or source["rows"] != answer["rows"]:
+        return trace
+    names = [c.casefold().split("_") for c in columns]
+    pct = [i for i, name in enumerate(names) if "percentage" in name or "pct" in name]
+    total = [i for i, name in enumerate(names) if "total" in name]
+    if len(pct) != 1 or len(total) != 1 or pct == total:
+        return trace
+    i, j = pct[0], total[0]
+    k = 3 - i - j
+    value, denominator, numerator = (answer["rows"][0][n] for n in (i, j, k))
+    if ("count" not in names[k] or type(denominator) is not int or type(numerator) is not int
+            or not denominator or not 0 <= numerator <= denominator
+            or type(value) not in (int, float)
+            or not math.isclose(value, 100 * numerator / denominator, rel_tol=1e-12)):
+        return trace
+    return {**trace, "answer": {"columns": [columns[i]], "rows": [[value]]},
+            "percentage_projection": {"source_step": ref, "kept_index": i,
+                                      "original_columns": columns}}
+
+
 def reconcile(task, trace):
     if not trace.get("succeeded") or not trace["answer"]["rows"] or "reconciliation" in trace:
         return trace

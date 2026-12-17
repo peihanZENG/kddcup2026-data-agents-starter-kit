@@ -15,7 +15,7 @@ from typing import Any
 from data_agent_baseline.agents.model import OpenAIModelAdapter
 from data_agent_baseline.agents.finalize import finalize
 from data_agent_baseline.agents.projection import project
-from data_agent_baseline.agents.reconcile import reconcile
+from data_agent_baseline.agents.reconcile import percentage_projection, reconcile
 from data_agent_baseline.agents.react import ReActAgent, ReActAgentConfig
 from data_agent_baseline.benchmark.dataset import DABenchPublicDataset
 from data_agent_baseline.config import AppConfig
@@ -116,6 +116,7 @@ def _run_single_task_core(
     payload = finalize(task.question, agent.run(task).to_dict())
     payload = project(task.question, payload)
     payload = reconcile(task, payload)
+    payload = percentage_projection(task.question, payload)
     if isinstance(agent.model, OpenAIModelAdapter):
         payload["usage"] = agent.model.usage[offset:]
     return payload

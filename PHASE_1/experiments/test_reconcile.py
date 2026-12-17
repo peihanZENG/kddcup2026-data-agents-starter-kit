@@ -2,7 +2,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
-from data_agent_baseline.agents.reconcile import corrected_sql, reconcile
+from data_agent_baseline.agents.reconcile import corrected_sql, percentage_projection, reconcile
 
 
 def query(i, sql, rows, columns):
@@ -18,6 +18,18 @@ def trace(queries):
 
 
 class ReconciliationTest(TestCase):
+    def test_percentage(self):
+        q = "What percentage of orders are paid?"
+        t = trace([query(1, "SELECT 100 * n / total FROM t", [[3, 4, 75.0]],
+                         ["paid_count", "total_orders", "percentage_paid"])])
+        t["steps"].append({"action": "answer", "action_input": {"source_step": 1}})
+        self.assertEqual(percentage_projection(q, t)["answer"]["rows"], [[75.0]])
+        self.assertIs(percentage_projection(q + " Also show the total.", t), t)
+        t["answer"]["rows"][0][2] = 74.99
+        self.assertIs(percentage_projection(q, t), t)
+        t["answer"]["rows"][0] = [0, 0, 0]
+        self.assertIs(percentage_projection(q, t), t)
+
     def test_dimensions(self):
         q = "List names and funding types of schools from a district."
         t = trace([query(1, "SELECT * FROM x", [["A", "D", None]],
