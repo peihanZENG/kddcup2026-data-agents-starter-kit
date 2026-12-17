@@ -11,6 +11,8 @@
 </div>
 
 > 本分支在官方 Phase 1 starter kit 上增加数据目录、DuckDB 跨源查询、工具路由、历史压缩和长表引用。版本选择、失败实验和运行编号见 [开发记录](DEVELOPMENT.md)。
+>
+> [优化与实验小结](OPTIMIZATION_SUMMARY.md) 汇总文档抽取、跨段关联、语义复核和 50 道公开题的历次实跑结果。
 
 ## Overview
 

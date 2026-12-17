@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 </div>
 
 > This Phase 1 fork adds a source inventory, cross-source DuckDB queries, tool routing, bounded history and SQL result references. See the [experiment log](DEVELOPMENT.md) for versions, failures and run IDs.
+>
+> The [optimization summary in Chinese](OPTIMIZATION_SUMMARY.md) covers document extraction, evidence linking, semantic checks and the 50-task public evaluations.
 
 ## Overview
 
