@@ -14,6 +14,18 @@ def trace(sql, columns, rows):
 
 
 class VerifiedTest(unittest.TestCase):
+    def test_verified_prior_result(self):
+        q = "Give their consumption status in March 2024."
+        t = trace("SELECT CustomerID, Consumption FROM totals",
+                  ["CustomerID", "Consumption"], [[1, 9], [2, 5]])
+        t["steps"][-1]["action_input"] = {}
+        spot = trace("SELECT id FROM detail", ["id"], [[2]])["steps"][0]
+        t["steps"].insert(1, {**spot, "step_index": 2})
+        t["answer"] = {"columns": ["CustomerID", "Consumption"], "rows": [[2, 5], [1, 9]]}
+        self.assertEqual(project(q, t)["answer"]["rows"], [[5], [9]])
+        t["answer"]["rows"] = [[2, 9], [1, 5]]
+        self.assertIs(project(q, t), t)
+
     def test_amount_aliases_and_period(self):
         q = "How many times was April more than May?"
         cols = ["april_amount", "may_amount", "times_ratio"]

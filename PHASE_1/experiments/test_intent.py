@@ -4,6 +4,27 @@ from data_agent_baseline.agents.intent import conflict, drift, intent
 
 
 class IntentTest(TestCase):
+    def test_carried_key_filter(self):
+        from data_agent_baseline.agents.runtime import StepRecord
+        data = {"columns": ["id"], "rows": [[2], [3]], "row_count": 2, "truncated": False}
+        step = StepRecord(1, "", "query_data", {"sql": "SELECT id FROM x WHERE unit > 7"},
+                          "", {"content": data}, True)
+        q = "Customers who paid more than 7"
+        current = {"row_count": 2, "truncated": False}
+        self.assertFalse(drift(q, "WHERE x.id IN ('3','2')", [[2], [3]], current, [step]))
+        for expr in ("otherId in (3,2)", "id in (2,4)", "id in (3)"):
+            self.assertTrue(drift(q, expr, [[2], [3]], current, [step]))
+
+    def test_precomputed_and_approved(self):
+        from data_agent_baseline.agents.semantics import review
+        from data_agent_baseline.agents.runtime import StepRecord
+        q = "List schools in districts where average math score exceeds 530."
+        sql = "SELECT sname FROM satscores WHERE AvgScrMath > 530"
+        result = {"columns": ["sname"], "rows": [["A"]], "row_count": 1, "truncated": False}
+        step = StepRecord(1, "", "query_data", {"sql": sql}, "", {"content": result}, True)
+        self.assertFalse(review(q, result, [step]))
+        self.assertTrue(conflict("Total approved expenses", "SELECT SUM(amount) FROM budget", []))
+
     def test_filter_provenance(self):
         from data_agent_baseline.agents.intent import missing_bound
         q = "List schools in districts where math score exceeds 530."

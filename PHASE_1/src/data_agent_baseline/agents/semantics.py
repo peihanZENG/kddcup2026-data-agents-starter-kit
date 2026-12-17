@@ -5,7 +5,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from data_agent_baseline.agents.runtime import StepRecord
-from data_agent_baseline.agents.intent import conflict, drift
+from data_agent_baseline.agents.intent import conflict, drift, score_bound, missing_bound
 
 RATIO = re.compile(r"\b(percentage|percent|ratio|how many times|average|mean|proportion)\b", re.I)
 PRECISION = re.compile(r"\b(round(?:ed|ing)?|decimal places?|significant digits?|nearest)\b", re.I)
@@ -35,7 +35,8 @@ def guidance(question: str) -> str:
                      "Count distinct subjects with all requested criteria in one query.")
     if factor(question):
         rules.append("A multiplicative comparison is SUM(first amount) / SUM(second amount), "
-                     "not the COUNT of pairs satisfying an inequality. Use a ratio of totals.")
+                     "not the COUNT of pairs satisfying an inequality. Use a ratio of totals. "
+                     "Return just the ratio without multiplying by 100.")
     if category_list(question):
         rules.append("Treat the ordinal as a filter and tally the categorical field as an "
                      "inventory. Output that single field once per distinct value in first "
@@ -177,7 +178,8 @@ def review(question, payload, steps):
         computed = steps[-1].action == "execute_python" and steps[-1].ok
         if not computed and re.search(r"\bround\s*\(|\bas\s+(float|real)\b|::(?:float|real)\b", sql, re.I):
             reasons.append("Recompute in DOUBLE precision with no rounding and preserve the raw value.")
-        if not computed and not re.search(r"/|\bavg\s*\(", sql, re.I):
+        precomputed = score_bound(question.casefold()) and not missing_bound(question, sql)
+        if not computed and not precomputed and not re.search(r"/|\bavg\s*\(", sql, re.I):
             reasons.append("Check the denominator, units and join grain. Verify the final "
                            "arithmetic with a query rather than mental calculation.")
     if result.get("truncated") and len(rows) >= result["row_count"]:

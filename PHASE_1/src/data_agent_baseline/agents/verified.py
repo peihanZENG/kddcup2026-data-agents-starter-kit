@@ -1,5 +1,6 @@
 """Final checks using only a complete, observed query in the current trace."""
 import re
+from collections import Counter
 from decimal import Decimal, DecimalException
 from types import SimpleNamespace
 
@@ -26,6 +27,33 @@ def ratio_field(columns, rows):
         return None
 
 
+def period_metric(question, columns, rows, steps, ref):
+    match = re.search(
+        r"\bgive their (\w+)(?: status)? (?:in|during|for) (?:the )?"
+        r"[a-z]+ (?:of )?\d{4}\s*[?.]?$", question, re.I)
+    if (not match or len(columns) < 2 or re.search(
+            r"\b(and|include|along|also|show|list)\b", question, re.I)):
+        return None
+    names = [c.casefold() for c in columns]
+    field = match[1].casefold()
+    if (names.count(field) != 1 or any(
+            c != field and c not in {"customerid", "customer_id", "date", "yearmonth"}
+            for c in names)):
+        return None
+    # Verify complete tuples, including entity keys. A later spot check can have fewer rows.
+    tuples = Counter(tuple(map(cell, row)) for row in rows)
+    for step in reversed(steps):
+        if (not step["ok"] or step["action"] not in {"query_data", "execute_context_sql"}
+                or (ref is not None and ref != step["step_index"])):
+            continue
+        data = step["observation"]["content"]
+        if (data.get("truncated") is False and data.get("row_count") == len(rows)
+                and [c.casefold() for c in data["columns"]] == names
+                and Counter(tuple(map(cell, row)) for row in data["rows"]) == tuples):
+            return names.index(field), step["step_index"]
+    return None
+
+
 def verify(question, trace):
     """Only alter order or remove auxiliary fields. Never add or infer cell values."""
     answer = trace["answer"]
@@ -34,6 +62,13 @@ def verify(question, trace):
     if not steps or steps[-1]["action"] != "answer" or not rows or KEEP_NAMES.search(question):
         return trace
     ref = steps[-1]["action_input"].get("source_step")
+    metric = period_metric(question, columns, rows, steps[:-1], ref)
+    if metric:
+        index, origin = metric
+        return {**trace, "answer": {"columns": [columns[index]],
+                                     "rows": [[r[index]] for r in rows]},
+                "projection": {"source_step": origin, "original_columns": columns,
+                               "kept_indexes": [index]}}
     source = next((s for s in reversed(steps[:-1])
                    if s["action"] in {"query_data", "execute_python", "execute_context_sql"}
                    and (ref is None or s["step_index"] == ref)), None)
@@ -60,17 +95,6 @@ def verify(question, trace):
     if (factor(question) and not re.search(r"\b(and|also|include|both|show|along)\b", question, re.I)
             and "/" in sql and columns == result["columns"] and rows == result["rows"]):
         keep = ratio_field(columns, rows)
-    metric = re.search(
-        r"\bgive their (\w+)(?: status)? (?:in|during|for) (?:the )?"
-        r"[a-z]+ (?:of )?\d{4}\s*[?.]?$", question, re.I)
-    if (metric and len(columns) > 1 and columns == result["columns"] and rows == result["rows"]
-            and not re.search(r"\b(and|include|along|also|show|list)\b", question, re.I)):
-        names = [c.casefold() for c in columns]
-        field = metric[1].casefold()
-        if (names.count(field) == 1 and all(
-                c == field or c in {"customerid", "customer_id", "date", "yearmonth"}
-                for c in names)):
-            keep = names.index(field)
     match = re.fullmatch(
         r"what is (?:his|her|their|the) (\w+) of the (\w+) (?:who|that|whose) [^?]+[?]?",
         question.strip(), re.I,

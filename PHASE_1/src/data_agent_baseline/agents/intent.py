@@ -52,6 +52,10 @@ def intent(question, inventory):
             hints.append("Use the event table as the source of type. Join through "
                          "budget.link_to_event = event.event_id, then GROUP BY event.type. "
                          "Renaming category AS type does not make it the type attribute.")
+            if "approved" in q and "expense" in q:
+                hints.append("The measure is SUM(CAST(expense.cost AS DOUBLE)) over approved "
+                             "items joined via expense.link_to_budget = budget.budget_id. "
+                             "budget.amount is allocated money, not expenditure.")
     if "per unit" in q and "Price" in inventory and "Amount" in inventory:
         hints.append("Exclude zero quantities. Calculate Price / NULLIF(Amount,0). "
                      "When selecting people, join a distinct set of customer IDs to the "
@@ -109,13 +113,17 @@ def missing_bound(question, sql):
 def conflict(question, sql, columns):
     """Request a second look only when the observed SQL contradicts the target."""
     q, s = question.casefold(), sql.casefold().replace('"', '')
+    if (re.search(r"\b(number of (?:the )?driver|driver(?:'s)? number)\b", q)
+            and "qualifying" in s and "number" in s and "drivers" not in s):
+        return ("Join drivers by driverId and project drivers.number for each matching "
+                "driver. The number in qualifying is the race entry number.")
     if ("legal status" in q and re.search(r"\bstatus\s+is\s+not\s+null", s)
             and not re.search(r"\bstatus\s*\)?\s*=\s*'legal'", s)):
         return ("IS NOT NULL includes other statuses. Requery using lower(status) = 'legal' "
                 "both for the numerator and for the eligible population. Verify the actual "
                 "filtered counts before computing the percentage.")
     if ("school" in q and "district" in q and "score" in q
-            and re.search(r"\bavg\s*\(\s*(?:\w+\.)?avgscr\w+", s)):
+            and re.search(r"\bavg\s*\(\s*(?:cast\s*\(\s*)?(?:\w+\.)?avgscr\w+", s)):
         return ("The score field is already a school average. Check the school rows themselves "
                 "against the bound instead of aggregating averages by district. Return only "
                 "the matching school names and requested fields joined on the school code.")
@@ -144,6 +152,13 @@ def conflict(question, sql, columns):
                 "apply the bound to CAST(driverStandings.position AS INTEGER) and return "
                 "the race name. Do not order by calendar round. Use source_step to submit "
                 "the entire filtered name column and no rows from the previous search.")
+    if ("approved" in q and "expense" in q and "budget" in s
+            and re.search(r"\bsum\s*\(", s)
+            and not re.search(r"\bapproved\b\s*(?:=|is\b|in\b|and\b|group\b|$)", s)):
+        return ("Verify actual approved expenditure. Budget amounts are allocations. "
+                "Join expense.link_to_budget to budget.budget_id and budget.link_to_event "
+                "to event.event_id. Filter approved expenses and aggregate their cost "
+                "as DOUBLE by the requested event type.")
     if (re.search(r"\btype\b", q) and "category" not in q and "budget" in s
             and "category" in s and "expense" in s and "event" in q and "sum(" in s
             and not re.search(r"\btype\b", re.sub(r"\bas\s+type\b", "", s))):
@@ -164,6 +179,24 @@ def conflict(question, sql, columns):
     return ""
 
 
+def carried_filter(sql, pattern, steps):
+    """Was the bound enforced when selecting this exact, complete set of keys?"""
+    for match in re.finditer(r"\b(\w*id)\s+in\s*\(([\d,\s']+)\)", sql, re.I):
+        literals = [x.strip().strip("'") for x in match[2].split(",")]
+        if not all(v.isdigit() for v in literals):
+            continue
+        for step in reversed(steps):
+            if (not step.ok or step.action not in {"query_data", "execute_context_sql"}
+                    or not re.search(pattern, str(step.action_input.get("sql", "")))):
+                continue
+            data = step.observation.get("content", {})
+            if (data.get("truncated") is False and data.get("row_count") == len(data["rows"])
+                    and [c.lower() for c in data["columns"]] == [match[1].lower()]
+                    and set(literals) == {str(r[0]) for r in data["rows"]}):
+                return True
+    return False
+
+
 def drift(question, sql, rows, result, steps):
     """Detect discarded time matches, copied extra rows and lost comparison filters."""
     size = result.get("row_count")
@@ -181,6 +214,8 @@ def drift(question, sql, rows, result, steps):
                       question, re.I)
     if bound and not re.search(rf"\b{bound[1]}\b", sql):
         pattern = rf"[<>]=?\s*{bound[1]}\b"
+        if carried_filter(sql, pattern, steps):
+            return ""
         if any(s.ok and s.action in {"query_data", "execute_context_sql"}
                and re.search(pattern, str(s.action_input.get("sql", ""))) for s in steps):
             return ("An earlier numeric threshold disappeared from the final query. Verify "

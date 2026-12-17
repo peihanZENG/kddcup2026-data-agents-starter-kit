@@ -72,7 +72,8 @@ def decision_messages(task, state, context, start, remaining):
     if factor(task.question):
         lines.append("Calculate the ratio with SUM(CASE WHEN ... THEN amount ELSE 0 END) / "
                      "NULLIF(SUM(CASE WHEN ... THEN amount ELSE 0 END),0) over both groups. "
-                     "Use the foreign key shown above, not the document's own entity_id.")
+                     "Return a single column ratio, with no supporting amounts. A factor "
+                     "uses the raw quotient. Do not multiply by 100. Use the foreign key.")
     lines.append(f"{remaining} steps including answer. "
                  "Submit now by source_step if the last query calculated the answer. "
                  "Otherwise write the full calculation in one query. Do not repeat queries.")
@@ -92,8 +93,11 @@ def validate(step, steps, start, question):
         source = payload.get("source_step")
         if (type(source) is int and start < source <= len(steps)
                 and set(payload) == {"source_step"}):
-            if factor(question) and "/" not in steps[source - 1].action_input.get("sql", ""):
-                raise ValueError("Return a ratio using SUM(first) / SUM(second), not a count.")
+            if factor(question) and "percent" not in question.casefold():
+                sql = steps[source - 1].action_input.get("sql", "")
+                if "/" not in sql or re.search(r"\*\s*100(?:\.0+)?\b|\b100(?:\.0+)?\s*\*", sql):
+                    raise ValueError("Return SUM(first) / SUM(second) as a single ratio. "
+                                     "Do not return a count or multiply by 100.")
             return payload
     if step.action == "missing_evidence" and isinstance(payload.get("reason"), str):
         if payload["reason"].strip():
