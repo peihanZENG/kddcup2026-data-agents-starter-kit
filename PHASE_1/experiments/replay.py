@@ -6,6 +6,7 @@ from time import perf_counter
 
 from data_agent_baseline.agents.finalize import finalize
 from data_agent_baseline.agents.projection import project
+from data_agent_baseline.agents.reconcile import reconcile
 from data_agent_baseline.benchmark.dataset import DABenchPublicDataset
 from data_agent_baseline.run.runner import _write_task_outputs, create_run_output_dir
 
@@ -14,6 +15,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
     parser.add_argument("run_id")
+    parser.add_argument("--reconcile-only", action="store_true",
+                        help="Only check final evidence. Can re-execute a read-only source query.")
     parser.add_argument("--projection-only", action="store_true",
                         help="Accept traces already normalized by V9")
     parser.add_argument("--input", type=Path, default=Path("data/public/input"))
@@ -27,11 +30,18 @@ def main():
     for task in tasks:
         path = args.source / task.task_id / "trace.json"
         trace = json.loads(path.read_text(encoding="utf-8"))
-        if trace["task_id"] != task.task_id or ("normalization" in trace and not args.projection_only):
+        if trace["task_id"] != task.task_id or ("normalization" in trace and not (
+                args.projection_only or args.reconcile_only)):
             raise ValueError("Expected an original, unnormalized source trace")
-        result = trace if args.projection_only else finalize(task.question, trace)
-        result = project(task.question, result)
-        if result is not trace:
+        if args.reconcile_only:
+            result = reconcile(task, trace)
+            if audit := result.get("reconciliation"):
+                meta.setdefault("checks", {})[task.task_id] = {
+                    k: v for k, v in audit.items() if k not in {"original_answer", "sql"}}
+        else:
+            result = trace if args.projection_only else finalize(task.question, trace)
+            result = project(task.question, result)
+        if result.get("answer") != trace.get("answer"):
             meta["changed"][task.task_id] = {k: result[k] for k in ("normalization", "projection")
                                              if k in result and k not in trace}
         # Usage and internal times belong to the source. Do not invent a new inference time.

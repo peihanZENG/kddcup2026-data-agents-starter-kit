@@ -8,7 +8,7 @@ from data_agent_baseline.tools.catalog import files
 ORDINAL = re.compile(r"\b(\d{1,6})(?:th|st|nd|rd)\s+([a-z]+)\b", re.I)
 
 
-def ordinal_hint(task):
+def ordinal_key(task):
     match = ORDINAL.search(task.question)
     if not match:
         return ""
@@ -33,9 +33,16 @@ def ordinal_hint(task):
                 if not all(r[parent] and re.fullmatch(re.escape(r[parent]) + r"_[1-9]\d*",
                                                        r[detail] or "") for r in sample):
                     continue
-                return (f"\nObserved {detail} = {parent} plus underscore plus integer. "
-                        f"Match {detail} = {parent} || '_{number}' directly. Do not rank "
-                        "strings or use row_number for this ordinal. If first occurrence "
-                        "order is needed use a separate row_number() over () on the input "
-                        "before filtering, then order groups by MIN of that input position.")
-    return ""
+                return detail, parent, number
+
+
+def ordinal_hint(task):
+    key = ordinal_key(task)
+    if not key:
+        return ""
+    detail, parent, number = key
+    return (f"\nObserved {detail} = {parent} plus underscore plus integer. "
+            f"Match {detail} = {parent} || '_{number}' directly. Do not rank "
+            "strings or use row_number for this ordinal. If first occurrence "
+            "order is needed use a separate row_number() over () on the input "
+            "before filtering, then order groups by MIN of that input position.")

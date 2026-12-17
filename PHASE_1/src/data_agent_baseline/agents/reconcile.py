@@ -1,0 +1,150 @@
+"""Check complete observed evidence after the final answer, without another model call."""
+from __future__ import annotations
+
+import math
+import re
+from time import perf_counter
+from types import SimpleNamespace
+
+from data_agent_baseline.agents.enumeration import candidate, request_for_records
+from data_agent_baseline.agents.finalize import natural_key
+from data_agent_baseline.agents.ordinal import ordinal_key
+from data_agent_baseline.agents.semantics import category_list
+from data_agent_baseline.tools.query import query_data
+
+
+def complete(step):
+    if step["action"] != "query_data" or not step["ok"]:
+        return False
+    data = step["observation"]["content"]
+    return data.get("truncated") is False and data.get("row_count") == len(data["rows"]) > 0
+
+
+def records(question, answer, queries):
+    """Recover a corrupted hand copy only if two full scans agree on the key set."""
+    if len(queries) < 2 or not request_for_records(question):
+        return
+    recent = queries[-2:]
+    a, b = [candidate(SimpleNamespace(**s), question) for s in recent]
+    if not a or not b or a[0] != b[0] or set(a[1]) != set(b[1]):
+        return
+    if answer["columns"] != recent[-1]["observation"]["content"]["columns"]:
+        return
+    key = answer["columns"].index(b[0])
+    ids = {str(row[key]) for row in answer["rows"]}
+    expected = set(map(str, b[1]))
+    if len(ids & expected) < .95 * max(len(ids), len(expected), len(answer["rows"])):
+        return
+    if ids == expected and len(answer["columns"]) == 1 and len(answer["rows"]) == len(ids):
+        return
+    return ({"columns": [b[0]], "rows": [[v] for v in sorted(b[1], key=natural_key)]},
+            {"rule": "verified_enumeration", "sources": [s["step_index"] for s in recent]})
+
+
+def filtered_count(question, answer, queries):
+    """Require a same-table count pair and a separate joined count with the same predicate."""
+    if (len(answer["columns"]) != 1 or len(answer["rows"]) != 1
+            or not re.search(r"\b(?:total|count|how many)\b", question, re.I)
+            or re.search(r"\b(?:all|including|regardless)\b", question, re.I)):
+        return
+    counts = []
+    for step in queries:
+        data = step["observation"]["content"]
+        sql = " ".join(step["action_input"]["sql"].split()).lower().rstrip(";")
+        if (re.match(r"select count\(", sql) and len(data["rows"]) == 1
+                and data["columns"] == answer["columns"]):
+            counts.append((sql, data["rows"][0][0], step["step_index"]))
+    if len(counts) < 3:
+        return
+    broad, value, last = counts[-1]
+    narrow, target, before = counts[-2]
+    if (str(value) != str(answer["rows"][0][0]) or not isinstance(value, int)
+            or not isinstance(target, int) or not 0 < target < value
+            or not narrow.startswith(broad + " and ") or " where " not in broad):
+        return
+    predicate = narrow[len(broad + " and "):]
+    field = re.fullmatch(r"(\w+) in \('[\w-]+'(?:, ?'[\w-]+')+\)", predicate)
+    if not field or not re.search(rf"\b{field[1]}\b", question, re.I):
+        return
+    for sql, check, origin in counts[:-2]:
+        if " join " in sql and predicate in sql and check == target:
+            return ({"columns": answer["columns"], "rows": [[target]]},
+                    {"rule": "restored_predicate", "sources": [origin, before, last]})
+
+
+def corrected_sql(task, sql):
+    if re.search(r"--|/\*|;", sql):
+        return
+    if category_list(task.question):
+        proof = ordinal_key(task)
+        if not proof:
+            return
+        detail, parent, number = proof
+        pattern = (rf"(\b(?:\w+\.)?{detail})\s+like\s+"
+                   rf"((?:\w+\.)?(?:id|entity_id|{parent}))\s*\|\|\s*'%_{number}'")
+        fixed, hits = re.subn(pattern, rf"\1 = \2 || '_{number}'", sql, flags=re.I)
+        if hits == 1:
+            return "ordinal_suffix", fixed
+    if (re.search(r"\blegal status\b", task.question, re.I)
+            and not re.search(r"\b(?:unrestricted|or|banned|restricted)\b", task.question, re.I)):
+        fixed, hits = re.subn(
+            r"(\b(?:\w+\.)?status)\s+in\s*\(\s*'legal'\s*,\s*'unrestricted'\s*\)",
+            r"lower(\1) = 'legal'", sql, flags=re.I)
+        if hits == 1:
+            return "exact_status", fixed
+
+
+def recheck(task, answer, step):
+    if len(answer["columns"]) != 1:
+        return
+    source = step["observation"]["content"]
+    change = corrected_sql(task, step["action_input"]["sql"])
+    if not change:
+        return
+    rule, sql = change
+    if rule == "ordinal_suffix" and (source["columns"] != answer["columns"]
+                                     or source["rows"] != answer["rows"]):
+        return
+    if rule == "exact_status" and ("percentage" not in task.question.lower()
+                                   or len(answer["rows"]) != 1):
+        return
+    started = perf_counter()
+    result = query_data(task, sql, limit=500)
+    audit = {"rule": rule, "sources": [step["step_index"]], "sql": sql,
+             "seconds": round(perf_counter() - started, 4)}
+    if result["truncated"] or not result["rows"] or result["columns"] != source["columns"]:
+        return answer, {**audit, "skipped": "incomplete or incompatible recheck"}
+    if rule == "ordinal_suffix":
+        values = [r[0] for r in result["rows"]]
+        if len(set(values)) == len(values) and set(values) <= {r[0] for r in source["rows"]}:
+            return {"columns": answer["columns"], "rows": result["rows"]}, audit
+    elif len(source["rows"]) == len(result["rows"]) == 1:
+        columns = [c.lower() for c in source["columns"]]
+        if len(columns) == 2 and columns[0].startswith("total") and "no_warning" in columns[1]:
+            total, part = source["rows"][0]
+            new_total, new_part = result["rows"][0]
+            if (total and new_total and 0 <= new_part <= new_total <= total
+                    and math.isclose(float(answer["rows"][0][0]), 100 * part / total)):
+                audit["eligible_rows"] = new_total
+                return {"columns": answer["columns"], "rows": [[100 * new_part / new_total]]}, audit
+    return answer, {**audit, "skipped": "unverified result shape or arithmetic"}
+
+
+def reconcile(task, trace):
+    if not trace.get("succeeded") or not trace["answer"]["rows"] or "reconciliation" in trace:
+        return trace
+    queries = [s for s in trace["steps"] if complete(s)]
+    if not queries:
+        return trace
+    answer = trace["answer"]
+    try:
+        decision = (records(task.question, answer, queries)
+                    or filtered_count(task.question, answer, queries)
+                    or recheck(task, answer, queries[-1]))
+    except Exception as exc:
+        return {**trace, "reconciliation": {"skipped": type(exc).__name__}}
+    if not decision:
+        return trace
+    verified, audit = decision
+    return {**trace, "answer": verified, "reconciliation": {
+        **audit, "original_answer": answer, "changed": verified != answer}}
