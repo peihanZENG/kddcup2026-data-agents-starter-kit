@@ -70,10 +70,8 @@ def decision_messages(task, state, context, start, remaining):
     lines.extend(line for line in state.inventory.splitlines()
                  if line.startswith(("Candidate joins", "Observed ", "Answer checks")))
     if factor(task.question):
-        lines.append("Calculate the ratio with SUM(CASE WHEN ... THEN amount ELSE 0 END) / "
-                     "NULLIF(SUM(CASE WHEN ... THEN amount ELSE 0 END),0) over both groups. "
-                     "Return a single column ratio, with no supporting amounts. A factor "
-                     "uses the raw quotient. Do not multiply by 100. Use the foreign key.")
+        lines.append("Use comparable measures and a nonzero denominator. Return the raw "
+                     "quotient. Include supporting values only if explicitly requested.")
     lines.append(f"{remaining} steps including answer. "
                  "Submit now by source_step if the last query calculated the answer. "
                  "Otherwise write the full calculation in one query. Do not repeat queries.")
@@ -96,7 +94,7 @@ def validate(step, steps, start, question):
             if factor(question) and "percent" not in question.casefold():
                 sql = steps[source - 1].action_input.get("sql", "")
                 if "/" not in sql or re.search(r"\*\s*100(?:\.0+)?\b|\b100(?:\.0+)?\s*\*", sql):
-                    raise ValueError("Return SUM(first) / SUM(second) as a single ratio. "
+                    raise ValueError("Verify the requested quotient. "
                                      "Do not return a count or multiply by 100.")
             return payload
     if step.action == "missing_evidence" and isinstance(payload.get("reason"), str):

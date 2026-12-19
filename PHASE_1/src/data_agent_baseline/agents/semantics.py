@@ -5,7 +5,8 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from data_agent_baseline.agents.runtime import StepRecord
-from data_agent_baseline.agents.intent import conflict, drift, score_bound, missing_bound
+from data_agent_baseline.agents.intent import conflict, drift
+from data_agent_baseline.agents.predicates import matching_field, tokens
 
 RATIO = re.compile(r"\b(percentage|percent|ratio|how many times|average|mean|proportion)\b", re.I)
 PRECISION = re.compile(r"\b(round(?:ed|ing)?|decimal places?|significant digits?|nearest)\b", re.I)
@@ -34,16 +35,11 @@ def guidance(question: str) -> str:
                      "Check the documented scope and units, never supply an outside range. "
                      "Count distinct subjects with all requested criteria in one query.")
     if factor(question):
-        rules.append("A multiplicative comparison is SUM(first amount) / SUM(second amount), "
-                     "not the COUNT of pairs satisfying an inequality. Use a ratio of totals. "
-                     "Return just the ratio without multiplying by 100.")
+        rules.append("A multiplicative comparison uses a quotient. Identify the requested "
+                     "measure and grain for both operands. Do not multiply by 100.")
     if category_list(question):
-        rules.append("Treat the ordinal as a filter and tally the categorical field as an "
-                     "inventory. Output that single field once per distinct value in first "
-                     "appearance order. Use a CTE assigning row_number() over () as rn to "
-                     "the detail source before joining, GROUP BY the field ORDER BY min(rn). "
-                     "Do not output any counts. If classification is needed, check "
-                     "whether a document view has label and join entity_id to the parent key.")
+        rules.append("Check whether the tally asks for a categorical inventory or frequencies. "
+                     "Verify the ordinal key separately from display order.")
     if RATIO.search(question):
         rules.append("Compute the requested ratio/average directly in SQL. Check both populations "
                      "and units. Count distinct entities before a join multiplies rows. "
@@ -64,9 +60,10 @@ def guidance(question: str) -> str:
     if NAMES.search(question):
         rules.append("For full names keep given and family names in separate original fields. "
                      "Membership in a table does not imply a particular job title or position.")
-    if re.search(r"\blegal status\b", question, re.I):
-        rules.append("If Legal is a named status, filter status explicitly to Legal. IS NOT NULL "
-                     "also includes banned or restricted values and changes the population.")
+    if re.search(r"\bstatus\b", question, re.I):
+        rules.append("Distinguish a specific status value from any recorded status. "
+                     "Inspect distinct labels and the requested population before filtering. "
+                     "IS NOT NULL checks presence only.")
     if re.search(r"\bper (unit|item|piece)\b", question, re.I):
         rules.append("Verify whether price is total; derive per-unit price from quantity if needed.")
     if re.search(r"\b(related|districts?|regions?)\b", question, re.I):
@@ -124,7 +121,7 @@ def precision_fix(question, payload, steps):
     return payload
 
 
-def review(question, payload, steps):
+def review(question, payload, steps, schema=None):
     """Flag ambiguity. Never reject a verified empty set or a legitimate duplicate twice."""
     if any(s.action == "review_answer" for s in steps):
         return ""
@@ -139,15 +136,12 @@ def review(question, payload, steps):
         return ""
     reasons = []
     if steps[-1].action in QUERY:
-        warning = conflict(question, sql, columns)
+        warning = conflict(question, sql, columns, schema)
         if warning:
             reasons.append(warning)
         mismatch = drift(question, sql, rows, result, steps)
         if mismatch:
             reasons.append(mismatch)
-    if category_list(question) and len(columns) > 1:
-        reasons.append("The ordinal inventory asks for one categorical field only. "
-                       "Preserve first occurrence order, without an extra count column.")
     if category_list(question) and re.search(
         r"partition by[^)]*order by\s+(?:\w+\.)?\w+_id\b", sql, re.I
     ):
@@ -159,7 +153,7 @@ def review(question, payload, steps):
         reasons.append("Compute the count in SQL with all conditions. Check evidence for "
                        "a population-wide rule before using an assumed threshold.")
     if factor(question) and "/" not in sql and steps[-1].action in QUERY:
-        reasons.append("Verify a multiplicative comparison by dividing totals in SQL.")
+        reasons.append("Verify a multiplicative comparison by dividing comparable measures in SQL.")
     if not rows:
         reasons.append("Check source coverage, date format, key types and exact filter values. "
                        "If no evidence matches, keep the empty table.")
@@ -178,7 +172,8 @@ def review(question, payload, steps):
         computed = steps[-1].action == "execute_python" and steps[-1].ok
         if not computed and re.search(r"\bround\s*\(|\bas\s+(float|real)\b|::(?:float|real)\b", sql, re.I):
             reasons.append("Recompute in DOUBLE precision with no rounding and preserve the raw value.")
-        precomputed = score_bound(question.casefold()) and not missing_bound(question, sql)
+        field = matching_field(question, sql)
+        precomputed = field and {"avg", "mean", "average"} & set(tokens(field))
         if not computed and not precomputed and not re.search(r"/|\bavg\s*\(", sql, re.I):
             reasons.append("Check the denominator, units and join grain. Verify the final "
                            "arithmetic with a query rather than mental calculation.")

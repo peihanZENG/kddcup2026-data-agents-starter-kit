@@ -57,7 +57,7 @@ def relations(task):
     return "\nFull tables in query_data (DuckDB): " + ", ".join(pairs)[:1500]
 
 
-def describe_documents(task):
+def schema_fields(task):
     import csv
 
     schemas = {}
@@ -66,7 +66,11 @@ def describe_documents(task):
             schemas[name] = [c for c, _ in fields] if fields else list(sample(path)[1])
         except (ValueError, OSError, csv.Error, StopIteration):
             continue
-    return evidence_hint(task, document_aliases(task), schemas)
+    return schemas
+
+
+def describe_documents(task):
+    return evidence_hint(task, document_aliases(task), schema_fields(task))
 
 
 def quoted(identifier):

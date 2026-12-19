@@ -18,12 +18,12 @@ from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
 from data_agent_baseline.agents.ordinal import ordinal_hint
-from data_agent_baseline.agents.intent import conflict, intent, missing_bound
+from data_agent_baseline.agents.intent import conflict, intent
 from data_agent_baseline.agents.submission import resolve_answer
 from data_agent_baseline.agents.semantics import guidance, precision_fix, review, review_step
 from data_agent_baseline.benchmark.schema import PublicTask
 from data_agent_baseline.tools.catalog import catalog
-from data_agent_baseline.tools.query import relations
+from data_agent_baseline.tools.query import relations, schema_fields
 from data_agent_baseline.tools.registry import ToolRegistry
 
 
@@ -122,7 +122,8 @@ class ReActAgent:
         state = AgentRuntimeState(inventory=catalog(task) + relations(task) + route(task))
         state.inventory += guidance(task.question)
         state.inventory += ordinal_hint(task)
-        state.inventory += intent(task.question, state.inventory)
+        schema = schema_fields(task)
+        state.inventory += intent(task.question, state.inventory, schema)
         rescue_start = None
         for step_index in range(1, self.config.max_steps + 1):
             agreed = agreed_records(task.question, state.steps)
@@ -163,7 +164,7 @@ class ReActAgent:
                         precision_restored = checked is not payload
                         payload = checked
                     if rescue_start is None and step_index <= self.config.max_steps - 4:
-                        feedback = review(task.question, payload, state.steps)
+                        feedback = review(task.question, payload, state.steps, schema)
                         if feedback:
                             state.steps.append(review_step(step_index, raw_response, feedback))
                             continue
@@ -179,18 +180,8 @@ class ReActAgent:
                     observation["rescue"] = True
                 if model_step.action in {"query_data", "execute_context_sql"}:
                     observation = query_observation(observation, step_index)
-                    warning = conflict(task.question, str(payload["sql"]), tool_result.content["columns"])
-                    if warning and missing_bound(task.question, str(payload["sql"])):
-                        for old in reversed(state.steps):
-                            if old.action != "query_data" or not old.ok:
-                                continue
-                            data = old.observation["content"]
-                            if (not data["truncated"] and data["row_count"] and
-                                    not missing_bound(task.question, old.action_input["sql"])):
-                                warning += (f" Check step {old.step_index} which used this comparison. "
-                                            "Reuse it by source_step with requested columns only "
-                                            "if all other filters and fields are correct.")
-                                break
+                    warning = conflict(task.question, str(payload["sql"]),
+                                       tool_result.content["columns"], schema)
                     if warning:
                         observation = {"semantic_check": warning, **observation}
                 step_record = StepRecord(

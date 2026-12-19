@@ -1,185 +1,149 @@
-"""Bind ambiguous vocabulary to the schema before planning and before submission."""
+"""Task-local hints. Never generate a join, literal or business rule from a topic."""
 import re
 
 from data_agent_baseline.agents.finalize import KEEP_ORDER
+from data_agent_baseline.agents.predicates import (
+    bound, matching_field, metric_candidates, predicates, tokens,
+)
 
 
 def input_order(q):
     return (re.match(r"(?:please )?list\b", q) and not KEEP_ORDER.search(q)
-            and not re.search(r"\b(countries|states|cities|regions)\b", q)
             and not re.search(r"\b(id|identifier|distinct|unique|average|total|count|percentage|by|group|ratio)\b", q))
 
 
-def lowest_item(q):
-    return (re.search(r"\b(lowest|smallest|minimum) cost\b", q)
-            and not re.search(r"\b(combined|overall|sum|total|average|net)\b", q))
+def schema_roles(question, schema):
+    """Return only competing physical columns and roles evidenced by the question."""
+    q = question.casefold()
+    words = set(tokens(q))
+    for table, columns in schema.items():
+        noun = table.lower().removesuffix("s")
+        if not re.fullmatch(r"\w+", noun) or not {noun, table.lower()} & words:
+            continue
+        for field in columns:
+            term = field.lower()
+            if not re.fullmatch(r"[a-z]+", term) or term not in words or term == "id":
+                continue
+            other = [f"{t}.{c}" for t, cols in schema.items() for c in cols
+                     if t != table and c.lower() == term]
+            if other and re.search(
+                rf"\b(?:{term} of (?:the )?{noun}|{noun}(?:'s)? {term})\b", q
+            ):
+                yield table, field, other
 
 
-def intent(question, inventory):
-    """High-risk choices only. Match schema and question jointly."""
+def actor_keys(question, schema):
+    if not re.search(r"\b(his|her|their|own|cast)\b", question, re.I) or re.search(
+        r"\b(received|earned|on|for their)\b", question, re.I
+    ):
+        return []
+    words = set(tokens(question))
+    keys = []
+    for table, cols in schema.items():
+        if not set(tokens(table)) & words:
+            continue
+        for col in cols:
+            parts = tokens(col)
+            if parts[-1:] == ("id",) and len(parts) > 1 and (
+                parts[-2] in words or parts[-2] in {"actor", "author", "owner", "user"}
+            ):
+                keys.append((table, col))
+    return keys if len({t for t, _ in keys}) >= 2 else []
+
+
+def intent(question, inventory, schema=None):
+    schema = schema or {}
     q = question.casefold()
     hints = []
     if input_order(q):
-        hints.append("Use a direct projection in input order. Do not add alphabetical sorting, "
-                     "ORDER BY or DISTINCT unless the question requires it.")
-    if lowest_item(q) and "cost=" in inventory:
-        hints.append("Use the recorded cost field at its original detail grain when no total "
-                     "was requested. Find all tied entities using WHERE cost = (SELECT MIN(cost) "
-                     "FROM ...), without SUM or LIMIT. Preserve source order.")
-    if (re.search(r"\b\d+:\d\d:\d\d\b", q)
-            and re.search(r'\b\d+:\d\d\.\d+', inventory)):
-        hints.append("Time precision is whole seconds. Match ALL source values in that second "
-                     "including fractional parts. Ignore leading zero hours, never choose just "
-                     "the closest value. Keep source order.")
-    if (re.search(r"\b(number of (?:the )?driver|driver(?:'s)? number)\b", q) and "drivers" in inventory
-            and len(re.findall(r"\bnumber[=:]", inventory, re.I)) > 1):
-        hints.append("A driver's own number belongs to drivers.number. Join by driverId. "
-                     "A race entry's number can differ from the driver's own number.")
-    if re.search(r"\branked\b", q) and "rank=" in inventory and "positionOrder=" in inventory:
-        hints.append("Separate filter from projection. For 'ranked' check rank, while final "
-                     "finishing position uses positionOrder. The field to return (e.g. a time) "
-                     "does not itself determine the filter.")
-    if ("track" in q and "position=" in inventory and "circuitId=" in inventory):
-        hints.append("Resolve which entity the number belongs to. A driver's numbered place "
-                     "is a position in the standings. A venue has a circuitId. A round is a "
-                     "calendar entry. Use the driver's attribute for a condition on the driver.")
-    if (re.search(r"\btype\b", q) and "type:" in inventory and "category=" in inventory
-            and "category" not in q):
-        hints.append("Check the exact source field type before substituting a related table's "
-                     "category. For a total grouped by type compute SUM over filtered detail rows "
-                     "using SQL, not separate values per budget category.")
-        if "event" in q and "event_id" in inventory and "link_to_event" in inventory:
-            hints.append("Use the event table as the source of type. Join through "
-                         "budget.link_to_event = event.event_id, then GROUP BY event.type. "
-                         "Renaming category AS type does not make it the type attribute.")
-            if "approved" in q and "expense" in q:
-                hints.append("The measure is SUM(CAST(expense.cost AS DOUBLE)) over approved "
-                             "items joined via expense.link_to_budget = budget.budget_id. "
-                             "budget.amount is allocated money, not expenditure.")
-    if "per unit" in q and "Price" in inventory and "Amount" in inventory:
-        hints.append("Exclude zero quantities. Calculate Price / NULLIF(Amount,0). "
-                     "When selecting people, join a distinct set of customer IDs to the "
-                     "requested period. Return only the named measure, one row per person.")
-    if "average monthly" in q and "Consumption" in inventory:
-        hints.append("Check coverage by month and distinguish averages per customer from "
-                     "totals across customers. Check knowledge.md for the metric definition "
-                     "before aggregating, including how partial years should be treated.")
-    if ("average" in q and "bond" in q and "bond_id" in inventory and "atom_id2" in inventory):
-        hints.append("Check for reverse edges in the connection table. Count distinct bond_id "
-                     "per atom before averaging across atoms. Do not count both directions twice.")
-    if ("district" in q and "county" not in q and "dname" in inventory and "cname" in inventory):
-        hints.append("Use only dname (district name) for district matching. cname means county. "
-                     "Use the precomputed score at the requested entity grain, not a second AVG.")
-        if metric := score_bound(q):
-            hints.append(f"Keep WHERE {metric} on each school, together with the district "
-                         "predicate. Use the school code for joins. Project each requested "
-                         "field once. The average describes the filter, not the output.")
-    if ("votes" in q and "posts" in q and re.search(r"\bUserId[=:]", inventory)
-            and re.search(r"\bOwnerUserId[=:]", inventory)
-            and re.search(r"\b(his|her|their|own|cast)\b", q)
-            and not re.search(r"\b(received|earned|on|for their)\b", q)):
-        hints.append("For a user's own actions calculate two independent scalar subqueries. "
-                     "Posts use posts.OwnerUserId and votes cast use votes.UserId. A PostId "
-                     "join counts votes received, changing the denominator.")
-    if (re.search(r"\bcomment\b", q) and "Text=" in inventory and "Score=" in inventory
+        hints.append("Use a direct projection in input order unless the question requires "
+                     "sorting, grouping or deduplication.")
+    if (re.search(r"\b(lowest|smallest|minimum) cost\b", q) and "cost=" in inventory
+            and not re.search(r"\b(combined|overall|sum|total|average|net)\b", q)):
+        hints.append("Check detail grain and ties on MIN(cost) before aggregating.")
+    if re.search(r"\b\d+:\d\d:\d\d\b", q) and re.search(r'\b\d+:\d\d\.\d+', inventory):
+        hints.append("The question gives whole seconds. Check fractional parts, leading "
+                     "zero hours and all matches within the specified precision.")
+    for table, field, other in schema_roles(q, schema):
+        hints.append(f"Check ownership of {table}.{field} versus {', '.join(other[:3])}. "
+                     "A related record's value may differ. Verify the join key.")
+    if keys := actor_keys(q, schema):
+        hints.append("Check actor keys " + ", ".join(f"{t}.{c}" for t, c in keys[:6])
+                     + ". Separate actions performed from actions received. Compute "
+                     "independent counts before joining one-to-many relations.")
+    if bound(q) and len(candidates := metric_candidates(question, schema)) == 1:
+        table, field = candidates[0]
+        op, value = bound(q)
+        hints.append(f"Candidate comparison {table}.{field} {op} {value}. Verify units "
+                     "and entity grain before using a precomputed value or averaging again. "
+                     "Preserve the comparison when joining requested fields.")
+    if re.search(r"\bper (unit|piece|item)\b", q):
+        hints.append("Check whether the measure is already per unit. For a derived price "
+                     "divide by the actual quantity, excluding undefined denominators.")
+    if re.search(r"\b(?:average|mean) (?:daily|monthly|annual|yearly)\b", q):
+        hints.append("Verify period coverage, per-entity versus population totals and "
+                     "partial periods against the metric definition.")
+    if re.search(r"\b(?:total|sum)\b", q):
+        fields = [(t, c) for t, cols in schema.items() for c in cols
+                  if c.lower() in {"type", "category", "approved", "cost", "amount"}]
+        if len({t for t, _ in fields}) > 1 and re.search(r"\b(?:type|category|approved)\b", q):
+            hints.append("Verify grouping, eligibility and actual versus allocated amounts "
+                         "against " + ", ".join(f"{t}.{c}" for t, c in fields[:10]) + ".")
+    return "\nSchema checks: " + " ".join(hints[:5]) if hints else ""
+
+
+def missing_bound(question, sql, schema=None):
+    if not (target := bound(question)) or not schema:
+        return ""
+    candidates = metric_candidates(question, schema)
+    if len(candidates) != 1 or predicates(sql) is None:
+        return ""
+    table, field = candidates[0]
+    if not re.search(rf"\b{re.escape(table)}\b", sql, re.I):
+        return ""
+    if any(name.casefold() == field.casefold() and (op, val) == target
+           for name, op, val in predicates(sql)):
+        return ""
+    return f"{table}.{field} {target[0]} {target[1]}"
+
+
+def conflict(question, sql, columns, schema=None):
+    """Offer review, never mutate the query. Abstain on ambiguous schema bindings."""
+    schema = schema or {}
+    q = question.casefold()
+    s = re.sub(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S).lower().replace('"', '')
+    used = set(re.findall(r"\w+", s))
+    for table, field, _ in schema_roles(q, schema):
+        if field.lower() in used and table.lower() not in used:
+            return f"Check whether the requested attribute belongs to {table}.{field}."
+    keys = actor_keys(question, schema)
+    if keys and all(t.lower() in used for t, _ in keys):
+        missing = [f"{t}.{c}" for t, c in keys if c.lower() not in used]
+        if missing:
+            return "Verify the actor rather than the recipient. Check " + ", ".join(missing[:4])
+    if re.search(r"\b(?:where|having)\b", s) and (check := missing_bound(q, sql, schema)):
+        return f"Check comparison {check} at the requested grain. Verify any equivalent filter."
+    if (re.search(r"\bapproved\b", q) and "approved" not in used and "sum" in used
+            and not re.search(r"\b(?:not|unapproved|regardless|any)\b", q)):
+        return "Verify the approval filter and whether the measure represents actual expenditure."
+    if ("type" in tokens(q) and "category" not in tokens(q) and "category" in used
+            and "sum" in used and not re.search(r"\btype\b", re.sub(r"\bas\s+type\b", "", s))):
+        return "Check the requested type against the grouping field. An alias cannot change meaning."
+    if (re.search(r"\bcount\s*\(", s) and re.search(r"\bin\s*\(\s*select\b", s)
+            and not re.search(r"\b(all|including|any|regardless)\b", q)):
+        return ("A parent key selected by a child condition admits other children too. "
+                "Verify which rows should be counted and check duplicates.")
+    if re.search(r"\b(?:average|mean)\b", q) and "or" in used and re.search(
+        r"\bcount\s*\(\s*(?!distinct\b)\w+", s
+    ):
+        return "Check whether alternative join paths duplicate the same entity before averaging."
+    if ([str(c).lower() for c in columns] == ["id"] and "text" in used
             and not re.search(r"\b(id|identifier|number|count|author)\b", q)):
-        hints.append("The comment itself is its Text. Return that exact column by source_step. "
-                     "Compare CSV scores numerically using CAST, not lexicographically.")
-    return "\nSchema checks: " + " ".join(hints) if hints else ""
-
-
-def score_bound(question):
-    if not ("school" in question and "district" in question and "score" in question):
-        return ""
-    subject = re.search(r"\b(math|reading|writing)\b", question)
-    bound = re.search(r"\b(exceeds?|above|over|below|less than)\s+(\d+(?:\.\d+)?)\b", question)
-    if not subject or not bound:
-        return ""
-    suffix = {"math": "Math", "reading": "Read", "writing": "Write"}[subject[1]]
-    op = "<" if bound[1] in {"less than", "below"} else ">"
-    return f"AvgScr{suffix} {op} {bound[2]}"
-
-
-def missing_bound(question, sql):
-    condition = score_bound(question.casefold())
-    if not condition:
-        return ""
-    field, op, value = condition.split()
-    actual = re.sub(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S).replace('"', "")
-    match = rf"\b{field}\b\s*{op}\s*{re.escape(value)}(?:\.0+)?(?![\d.])"
-    return "" if re.search(match, actual, re.I) else condition
-
-
-def conflict(question, sql, columns):
-    """Request a second look only when the observed SQL contradicts the target."""
-    q, s = question.casefold(), sql.casefold().replace('"', '')
-    if (re.search(r"\b(number of (?:the )?driver|driver(?:'s)? number)\b", q)
-            and "qualifying" in s and "number" in s and "drivers" not in s):
-        return ("Join drivers by driverId and project drivers.number for each matching "
-                "driver. The number in qualifying is the race entry number.")
-    if ("legal status" in q and re.search(r"\bstatus\s+is\s+not\s+null", s)
-            and not re.search(r"\bstatus\s*\)?\s*=\s*'legal'", s)):
-        return ("IS NOT NULL includes other statuses. Requery using lower(status) = 'legal' "
-                "both for the numerator and for the eligible population. Verify the actual "
-                "filtered counts before computing the percentage.")
-    if ("school" in q and "district" in q and "score" in q
-            and re.search(r"\bavg\s*\(\s*(?:cast\s*\(\s*)?(?:\w+\.)?avgscr\w+", s)):
-        return ("The score field is already a school average. Check the school rows themselves "
-                "against the bound instead of aggregating averages by district. Return only "
-                "the matching school names and requested fields joined on the school code.")
-    if (re.search(r"\btotal atoms\b", q) and "element" in q and "count(" in s
-            and re.search(r"\bmolecule_id\s+in\s*\(\s*select\b", s)
-            and "element" in s and "element" not in s.split("select", 2)[1]):
-        return ("Filtering molecule IDs alone may count unrelated atoms in the same molecule. "
-                "Check whether the element restriction belongs on the atoms being counted. "
-                "If so, apply it to the outer atom rows and verify join multiplicity.")
-    if ("district" in q and "county" not in q
-            and re.search(r"\b(cname|county name)\s*\)?\s*(?:i?like|in|=)", s)):
-        return ("Remove the county match including LOWER(cname). Discard the resulting list. "
-                "Use dname ILIKE with the named place only. Apply the given threshold to the "
-                "school-level score field directly, and join schools by code.")
-    if "satscores" in s and "sname" in s and (bound := missing_bound(q, sql)):
-        return (f"Missing school-level comparison {bound}. Keep this predicate even after "
-                "the district names have been resolved. Apply both filters in the final query.")
-    if (input_order(q) and re.search(r"\border\s+by\s+[\w.]+(?:\s+asc)?\s*;?$", s)
-            and not re.search(r"\b(distinct|group|limit|offset|over)\b", s)):
-        return "The list has no sort request. Re-run the same projection without ORDER BY."
-    if lowest_item(q) and re.search(r"\bsum\s*\([^)]*\bcost\b", s):
-        return "Check all ties on the recorded cost itself with MIN(cost), without SUM."
-    if ("track" in q and "driverstandings" in s and re.search(r"\bround\b", s)
-            and not re.search(r"\bposition\b", s)):
-        return ("Round is a calendar sequence. For a numbered place belonging to a driver "
-                "apply the bound to CAST(driverStandings.position AS INTEGER) and return "
-                "the race name. Do not order by calendar round. Use source_step to submit "
-                "the entire filtered name column and no rows from the previous search.")
-    if ("approved" in q and "expense" in q and "budget" in s
-            and re.search(r"\bsum\s*\(", s)
-            and not re.search(r"\bapproved\b\s*(?:=|is\b|in\b|and\b|group\b|$)", s)):
-        return ("Verify actual approved expenditure. Budget amounts are allocations. "
-                "Join expense.link_to_budget to budget.budget_id and budget.link_to_event "
-                "to event.event_id. Filter approved expenses and aggregate their cost "
-                "as DOUBLE by the requested event type.")
-    if (re.search(r"\btype\b", q) and "category" not in q and "budget" in s
-            and "category" in s and "expense" in s and "event" in q and "sum(" in s
-            and not re.search(r"\btype\b", re.sub(r"\bas\s+type\b", "", s))):
-        return ("Check the linked event table for the requested type field. Recompute using "
-                "event.type and SUM(CAST(cost AS DOUBLE)) grouped by event.type only. "
-                "Budget category would split the requested total.")
-    if ("votes" in q and "posts" in q and re.search(r"\b(his|her|their|own|cast)\b", q)
-            and not re.search(r"\b(received|earned|on|for their)\b", q)
-            and "votes" in s and "owneruserid" in s and not re.search(r"\buserid\b", s)):
-        return "Check votes cast by the user using votes.UserId independently of post ownership."
-    if (re.search(r"\bcomment\b", q) and "comments" in s and "text" in s
-            and not re.search(r"\b(id|identifier|number|count|author)\b", q)
-            and [str(c).casefold() for c in columns] == ["id"]):
-        return "The comment requested is its text. Select Text directly from the query result."
-    if ("average" in q and "bond" in q and "atom_id2" in s and "bond_id" in s
-            and "distinct" not in s and re.search(r"\bor\b", s)):
-        return "Check reverse edges. Count DISTINCT bond identifiers per atom before AVG."
+        return "Verify whether the requested output is text or its identifier."
     return ""
 
 
-def carried_filter(sql, pattern, steps):
+def carried_filter(sql, question, steps):
     """Was the bound enforced when selecting this exact, complete set of keys?"""
     for match in re.finditer(r"\b(\w*id)\s+in\s*\(([\d,\s']+)\)", sql, re.I):
         literals = [x.strip().strip("'") for x in match[2].split(",")]
@@ -187,11 +151,12 @@ def carried_filter(sql, pattern, steps):
             continue
         for step in reversed(steps):
             if (not step.ok or step.action not in {"query_data", "execute_context_sql"}
-                    or not re.search(pattern, str(step.action_input.get("sql", "")))):
+                    or not matching_field(question, str(step.action_input.get("sql", "")))):
                 continue
             data = step.observation.get("content", {})
-            if (data.get("truncated") is False and data.get("row_count") == len(data["rows"])
+            if (data.get("truncated") is False and data.get("row_count") == len(data["rows"]) == len(literals)
                     and [c.lower() for c in data["columns"]] == [match[1].lower()]
+                    and len(set(literals)) == len(literals)
                     and set(literals) == {str(r[0]) for r in data["rows"]}):
                 return True
     return False
@@ -210,15 +175,11 @@ def drift(question, sql, rows, result, steps):
             and not re.search(r"\b(union|limit|offset)\b", sql, re.I)):
         return ("Your answer exceeds the complete filtered result. Do not mix earlier search "
                 "rows into it. Use source_step and exact columns of the final query.")
-    bound = re.search(r"\b(?:exceeds?|above|over|more than|less than|below)\s+(\d+)\b",
-                      question, re.I)
-    if bound and not re.search(rf"\b{bound[1]}\b", sql):
-        pattern = rf"[<>]=?\s*{bound[1]}\b"
-        if carried_filter(sql, pattern, steps):
+    if bound(question) and not matching_field(question, sql):
+        if carried_filter(sql, question, steps):
             return ""
         if any(s.ok and s.action in {"query_data", "execute_context_sql"}
-               and re.search(pattern, str(s.action_input.get("sql", ""))) for s in steps):
-            return ("An earlier numeric threshold disappeared from the final query. Verify "
-                    "the bound at the grain of each returned entity. Reapply it directly to "
-                    "the relevant precomputed field if available.")
+               and matching_field(question, str(s.action_input.get("sql", ""))) for s in steps):
+            return ("An earlier numeric threshold may have disappeared from the final query. "
+                    "Verify the bound at the grain of each returned entity.")
     return ""

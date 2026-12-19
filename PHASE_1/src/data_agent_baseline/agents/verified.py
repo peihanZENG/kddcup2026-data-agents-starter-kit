@@ -29,16 +29,17 @@ def ratio_field(columns, rows):
 
 def period_metric(question, columns, rows, steps, ref):
     match = re.search(
-        r"\bgive their (\w+)(?: status)? (?:in|during|for) (?:the )?"
+        r"\b(?:give|return|report|provide) (?:their|the) (\w+)(?: status)? (?:in|during|for) (?:the )?"
         r"[a-z]+ (?:of )?\d{4}\s*[?.]?$", question, re.I)
     if (not match or len(columns) < 2 or re.search(
-            r"\b(and|include|along|also|show|list)\b", question, re.I)):
+            r"\b(and|include|along|also|show|list|both|with|plus|identifier|ids?|keys?|dates?)\b", question, re.I)):
         return None
     names = [c.casefold() for c in columns]
     field = match[1].casefold()
     if (names.count(field) != 1 or any(
-            c != field and c not in {"customerid", "customer_id", "date", "yearmonth"}
-            for c in names)):
+            c != field and not re.fullmatch(r"(?:\w+_id|id|date|year_?month)", c)
+            and not re.fullmatch(r"\w+(?:ID|Id)", columns[i])
+            for i, c in enumerate(names))):
         return None
     # Verify complete tuples, including entity keys. A later spot check can have fewer rows.
     tuples = Counter(tuple(map(cell, row)) for row in rows)

@@ -13,7 +13,7 @@ def request_for_records(question):
         and not KEEP_ORDER.search(q)
         and not re.search(r"\b(names?|dates?|times?|amounts?|values?|attributes?|fields?|"
                           r"details?|columns?|prices?|total|number of|how many|including|"
-                          r"include|with their|and|or|along with)\b|[,;]", q)
+                          r"include|with their|and|or|along with|plus|also|showing|giving|displaying)\b|[,;]", q)
     )
 
 

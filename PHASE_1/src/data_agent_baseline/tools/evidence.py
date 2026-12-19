@@ -79,8 +79,12 @@ def evidence_hint(task, aliases, schemas):
         table = aliases.get(name, "doc_records")
         columns = ", ".join(f"{key} ({n} present)" for key, n in sorted(fields.items()))
         inventory.append(f"{table} from {name}: {len(items)} IDs. {columns}")
+    ungrouped = sum(r.entity_id is None for r in rows)
+    coverage = (f"\n{ungrouped} of {len(rows)} document lines have no recognized ID. "
+                "Inspect doc_lines or original passages before counting. A line can mention "
+                "multiple entities. Verify distinct keys and unmatched groups. " if ungrouped else "")
     return (
-        "\nThese documents are already extracted. Use query_data directly to join and "
+        coverage + "\nThese documents are already extracted. Use query_data directly to join and "
         "aggregate these named tables. Each has id (string), entity_id (same), passage "
         "(all lines for that ID), plus inferred attributes with coverage counts:\n"
         + "\n".join(inventory)

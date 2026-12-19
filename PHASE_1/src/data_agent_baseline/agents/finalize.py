@@ -9,7 +9,7 @@ SOURCE = re.compile(
 )
 KEEP_NAMES = re.compile(r"\b(alias|headers?|column names?|named as|label(?:led)? as|call it)\b", re.I)
 KEEP_ORDER = re.compile(
-    r"\b(order(?:ed)?|sort(?:ed)?|ascending|descending|rank(?:ed|ing)?|chronological|"
+    r"\b(order(?:ed)?|sort(?:ed)?|ascending|descending|rank(?:ed|ing)?|chronological|alphabetical(?:ly)?|lexicographic(?:ally)?|"
     r"sequence|first|last|top|bottom|original|preserve|before|after)\b", re.I
 )
 
