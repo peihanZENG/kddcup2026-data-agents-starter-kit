@@ -19,7 +19,8 @@ Return exactly one JSON object with action and action_input. Choose one:
 Write a final query using real source tables. Use the listed document schema even when
 knowledge.md gives different logical names. Document id = entity_id. Check key overlap,
 literal labels (case insensitive), population and join grain. Only return requested fields.
-Do not use LIMIT to sample. For a categorical inventory without an explicit frequency,
+Small LIMIT previews are for schema discovery only. Never submit a preview.
+For a categorical inventory without an explicit frequency,
 enumerate each distinct field value once in order of first appearance (row_number() over ()).
 For ordinal IDs match the full suffix including the literal delimiter. For percentages
 divide the matching count times 100.0 by the entire eligible count. Avoid rounding.
@@ -58,6 +59,11 @@ def facts_context(task):
     return "\n".join(context)[:13000]
 
 
+def preview(sql):
+    """Conservatively reject even nested samples as rescue answer sources."""
+    return bool(re.search(r"\b(limit|offset|fetch|tablesample|sample)\b", sql, re.I))
+
+
 def decision_messages(task, state, context, start, remaining):
     lines = [state.inventory, context]
     for s in state.steps[start:][-3:]:
@@ -75,9 +81,15 @@ def decision_messages(task, state, context, start, remaining):
     lines.append(f"{remaining} steps including answer. "
                  "Submit now by source_step if the last query calculated the answer. "
                  "Otherwise write the full calculation in one query. Do not repeat queries.")
+    if (remaining >= 3 and state.steps and not state.steps[-1].ok
+            and "binder error" in state.steps[-1].observation.get("error", "").lower()):
+        lines.append("A referenced field is unavailable. Check the table schema using a "
+                     "SELECT * FROM the_actual_table LIMIT 1 preview. Document tables use "
+                     "entity_id. Use observed names and remove LIMIT for the final query.")
     if remaining == 1:
         complete = [s.step_index for s in state.steps[start:] if s.ok and s.action == "query_data"
-                    and s.observation["content"].get("truncated") is False]
+                    and s.observation["content"].get("truncated") is False
+                    and not preview(s.action_input.get("sql", ""))]
         lines.append("Final step. Another query cannot be submitted in time. Choose answer "
                      "with a supported source_step from " + str(complete) +
                      " or missing_evidence if a necessary fact is absent.")
@@ -89,14 +101,15 @@ def validate(step, steps, start, question):
     payload = step.action_input
     if step.action == "query_data":
         sql = payload.get("sql")
-        if (not isinstance(sql, str) or not re.search(r"\bfrom\b", sql, re.I)
-                or re.search(r"\b(limit|offset|fetch|tablesample)\b", sql, re.I)):
-            raise ValueError("Use a complete query over source tables without sampling.")
-        return {"sql": sql, "limit": 500}
+        if not isinstance(sql, str) or not re.search(r"\bfrom\b", sql, re.I):
+            raise ValueError("Query the source tables.")
+        return {"sql": sql, "limit": 50 if preview(sql) else 500}
     if step.action == "answer":
         source = payload.get("source_step")
         if (type(source) is int and start < source <= len(steps)
                 and set(payload) == {"source_step"}):
+            if preview(steps[source - 1].action_input.get("sql", "")):
+                raise ValueError("A preview cannot be submitted. Requery without sampling.")
             if factor(question) and "percent" not in question.casefold():
                 sql = steps[source - 1].action_input.get("sql", "")
                 if "/" not in sql or re.search(r"\*\s*100(?:\.0+)?\b|\b100(?:\.0+)?\s*\*", sql):

@@ -13,6 +13,7 @@ from statistics import median
 DEV = [f"task_{i}" for i in (11, 19, 169, 269, 350, 418)]
 DOCUMENTS = [f"task_{i}" for i in (344, 352, 379, 396, 418, 420)]
 PANELS = {
+    "reliability": [f"task_{i}" for i in (80, 199, 350, 379, 420)],
     "confirm": [f"task_{i}" for i in (38, 200, 379, 420, 180, 199, 352)],
     "residual": [f"task_{i}" for i in (163, 169, 173, 180, 199, 269, 344, 352, 418, 80, 379, 420)],
     "scope": [f"task_{i}" for i in (25, 64, 86, 163, 199, 19, 80, 243)],

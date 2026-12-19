@@ -182,7 +182,8 @@ class ReActAgent:
                     observation = query_observation(observation, step_index)
                     warning = conflict(task.question, str(payload["sql"]),
                                        tool_result.content["columns"], schema)
-                    if warning:
+                    if warning and not any(s.observation.get("semantic_check") == warning
+                                           for s in state.steps):
                         observation = {"semantic_check": warning, **observation}
                 step_record = StepRecord(
                     step_index=step_index,

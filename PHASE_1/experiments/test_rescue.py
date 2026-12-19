@@ -35,9 +35,20 @@ class RescueTest(ContextFixture):
             '{"action":"answer","action_input":{"source_step":11,"rows":[[4]]}}',
             '{"action":"answer","action_input":{"source_step":11}}')
         self.assertEqual(result.answer.rows, [[2]])
-        self.assertFalse(result.steps[9].ok)
+        self.assertTrue(result.steps[9].ok)
+        self.assertEqual(result.steps[9].action_input["limit"], 50)
         self.assertFalse(result.steps[11].ok)
         self.assertTrue(result.steps[-1].observation["rescue"])
+
+    def test_preview_cannot_finish(self):
+        result = self.simulate(
+            '{"action":"query_data","action_input":{"sql":"select * from x limit 1"}}',
+            '{"action":"answer","action_input":{"source_step":10}}',
+            '{"action":"query_data","action_input":{"sql":"select * from x"}}',
+            '{"action":"answer","action_input":{"source_step":12}}')
+        self.assertFalse(result.steps[10].ok)
+        self.assertIn("preview", result.steps[10].observation["error"])
+        self.assertEqual(len(result.answer.rows), 2)
 
     def test_abstain(self):
         result = self.simulate(
