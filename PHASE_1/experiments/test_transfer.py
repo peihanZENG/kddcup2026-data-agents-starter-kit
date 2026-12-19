@@ -73,3 +73,33 @@ class TransferControls(TestCase):
         t["steps"].append({"action": "answer", "action_input": {"source_step": 1}})
         self.assertEqual(project(q, t)["answer"]["rows"], [[5]])
         self.assertIs(project(q + " Include identifiers.", t), t)
+
+    def test_nonempty_scope(self):
+        for word in ("zone", "rank", "rating"):
+            q = f"Among entries with a non-empty {word}, what share passed?"
+            base = "SELECT count(*) FROM entries WHERE "
+            self.assertIn("population", conflict(q, base + word + " = 'A'", []))
+            for where in (word + " IS NOT NULL", word + " <> '' AND flag = 'A'",
+                          "flag = 'A'", f"id IN (SELECT id FROM entries WHERE {word}='A')"):
+                self.assertFalse(conflict(q, base + where, []))
+            self.assertFalse(conflict(f"Count entries with {word} A", base + word + " = 'A'", []))
+
+    def test_filter_key_is_not_an_output(self):
+        from data_agent_baseline.agents.projection import project
+        q = "For sensors at station id 14, report their voltage in July 2021."
+        t = trace([query(1, "SELECT sensor_id, voltage FROM x", [[1, 6]], ["sensor_id", "voltage"])])
+        t["steps"].append({"action": "answer", "action_input": {"source_step": 1}})
+        self.assertEqual(project(q, t)["answer"]["rows"], [[6]])
+        for prompt in ("Show sensor id. " + q, "Along with their keys, " + q,
+                       "Give the date. " + q, "Provide identifiers. " + q):
+            self.assertIs(project(prompt, t), t)
+
+    def test_ungrouped_document(self):
+        from data_agent_baseline.tools.evidence import Passage, evidence_hint
+        from unittest.mock import patch
+        row = Passage("notes.md", 3, None, None, "A new batch contains four items.")
+        with patch("data_agent_baseline.tools.evidence.passages", return_value=[row]):
+            hint = evidence_hint(None, {"notes.md": "notes"}, {})
+        self.assertIn("doc_lines", hint)
+        self.assertIn("empty", hint)
+        self.assertNotIn("already extracted", hint)

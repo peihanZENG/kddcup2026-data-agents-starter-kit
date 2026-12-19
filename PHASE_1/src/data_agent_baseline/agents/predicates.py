@@ -27,11 +27,16 @@ def bound(question):
     return op, Decimal(match[2])
 
 
-def comparisons(node):
+def conjuncts(node):
     """Only top-level conjuncts. A subquery or one OR branch is not a global filter."""
     if node.get("type") == "CONJUNCTION_AND":
         for child in node["children"]:
-            yield from comparisons(child)
+            yield from conjuncts(child)
+    else:
+        yield node
+
+
+def comparison(node):
     op = OPS.get(node.get("type"))
     if not op:
         return
@@ -51,7 +56,7 @@ def comparisons(node):
 
 
 @lru_cache(maxsize=64)
-def predicates(sql):
+def outer_filter(sql):
     """None signals unsupported syntax. Cache only parsed predicates in this worker."""
     import duckdb
 
@@ -66,9 +71,57 @@ def predicates(sql):
         node = tree["statements"][0]["node"]
         if node.get("type") != "SELECT_NODE":
             return
-        return tuple(comparisons(node.get("where_clause", {})))
+        return node.get("where_clause", {})
     except (duckdb.Error, KeyError, IndexError, ValueError, TypeError, InvalidOperation, RecursionError):
         return
+
+
+def predicates(sql):
+    where = outer_filter(sql)
+    if where is None:
+        return
+    try:
+        return tuple(item for term in conjuncts(where) for item in comparison(term))
+    except (KeyError, IndexError, ValueError, TypeError, InvalidOperation, RecursionError):
+        return
+
+
+def presence_fields(question):
+    """Only explicit nonblank populations. An unrelated equality is not a conflict."""
+    fields = set()
+    for m in re.finditer(
+        r"\b(?:non[ -]?(?:blank|empty|null)|any recorded)\s+"
+        r"((?:[a-z]+\s+){0,2}[a-z]+)\b", question, re.I
+    ):
+        for word in m[1].lower().split():
+            if word in {"were", "are", "with", "and", "was", "is", "who", "that", "in", "of"}:
+                break
+            if word.endswith("ses"):
+                fields.add(word[:-2])
+            fields.update((word, word.removesuffix("s")))
+    return fields
+
+
+def restricted_presence(question, sql):
+    cues = presence_fields(question)
+    if not cues:
+        return False
+    # Limit the warning to a direct string equality in the outer WHERE.
+    node = outer_filter(sql)
+    if not node:
+        return False
+    for term in conjuncts(node):
+        if term.get("type") != "COMPARE_EQUAL":
+            continue
+        left, right = term["left"], term["right"]
+        if right.get("class") == "COLUMN_REF":
+            left, right = right, left
+        field = tokens(left["column_names"][-1]) if left.get("class") == "COLUMN_REF" else ()
+        if (field and right.get("class") == "CONSTANT"
+                and right.get("value", {}).get("type", {}).get("id") == "VARCHAR"
+                and field[-1] in cues):
+            return True
+    return False
 
 
 def matching_field(question, sql):

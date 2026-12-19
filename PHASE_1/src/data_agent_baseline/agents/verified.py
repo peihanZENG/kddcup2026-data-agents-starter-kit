@@ -32,7 +32,8 @@ def period_metric(question, columns, rows, steps, ref):
         r"\b(?:give|return|report|provide) (?:their|the) (\w+)(?: status)? (?:in|during|for) (?:the )?"
         r"[a-z]+ (?:of )?\d{4}\s*[?.]?$", question, re.I)
     if (not match or len(columns) < 2 or re.search(
-            r"\b(and|include|along|also|show|list|both|with|plus|identifier|ids?|keys?|dates?)\b", question, re.I)):
+            r"\b(and|include|along|also|show|list|both|with|plus|return|give|provide|"
+            r"report|display|identifiers?|ids|keys?|dates?)\b", question[:match.start()], re.I)):
         return None
     names = [c.casefold() for c in columns]
     field = match[1].casefold()

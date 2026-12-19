@@ -3,7 +3,7 @@ import re
 
 from data_agent_baseline.agents.finalize import KEEP_ORDER
 from data_agent_baseline.agents.predicates import (
-    bound, matching_field, metric_candidates, predicates, tokens,
+    bound, matching_field, metric_candidates, predicates, restricted_presence, tokens,
 )
 
 
@@ -112,6 +112,9 @@ def conflict(question, sql, columns, schema=None):
     schema = schema or {}
     q = question.casefold()
     s = re.sub(r"'(?:''|[^'])*'|--[^\n]*|/\*.*?\*/", " ", sql, flags=re.S).lower().replace('"', '')
+    if restricted_presence(question, sql):
+        return ("Check the population. A nonempty field can have many values. Verify all "
+                "eligible labels before restricting it to one value.")
     used = set(re.findall(r"\w+", s))
     for table, field, _ in schema_roles(q, schema):
         if field.lower() in used and table.lower() not in used:
@@ -129,7 +132,7 @@ def conflict(question, sql, columns, schema=None):
     if ("type" in tokens(q) and "category" not in tokens(q) and "category" in used
             and "sum" in used and not re.search(r"\btype\b", re.sub(r"\bas\s+type\b", "", s))):
         return "Check the requested type against the grouping field. An alias cannot change meaning."
-    if (re.search(r"\bcount\s*\(", s) and re.search(r"\bin\s*\(\s*select\b", s)
+    if (re.search(r"\bcount\s*\(", s) and re.search(r"\b\w+_id\s+in\s*\(\s*select\b", s)
             and not re.search(r"\b(all|including|any|regardless)\b", q)):
         return ("A parent key selected by a child condition admits other children too. "
                 "Verify which rows should be counted and check duplicates.")

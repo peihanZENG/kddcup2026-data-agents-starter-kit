@@ -72,6 +72,12 @@ def evidence_hint(task, aliases, schemas):
     if not rows:
         return ""
     _, records = extract(rows)
+    if not records:
+        return ("\nNo entity IDs were recognized in the documents. Grouped document "
+                "views are empty. Query SELECT source, line_no, passage FROM doc_lines "
+                "or read the full text. Extract each mentioned item, including lists, "
+                "then associate it with the correct key. Verify a zero against the text. "
+                "An empty extracted view says nothing about the actual count.")
     inventory = []
     for name in sorted({r.source for r in rows}):
         items = [row for row in records if row["source"] == name]
