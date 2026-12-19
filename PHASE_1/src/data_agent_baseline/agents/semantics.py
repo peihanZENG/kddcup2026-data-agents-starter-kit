@@ -1,9 +1,11 @@
 """Question-level checks and a bounded second look at risky submissions."""
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal, InvalidOperation
 
+from data_agent_baseline.agents.enumeration import request_for_records
 from data_agent_baseline.agents.runtime import StepRecord
 from data_agent_baseline.agents.intent import conflict, drift
 from data_agent_baseline.agents.predicates import matching_field, tokens
@@ -39,6 +41,7 @@ def guidance(question: str) -> str:
                      "measure and grain for both operands. Do not multiply by 100.")
     if category_list(question):
         rules.append("Check whether the tally asks for a categorical inventory or frequencies. "
+                     "Only include a count column when frequencies are requested. "
                      "Verify the ordinal key separately from display order.")
     if RATIO.search(question):
         rules.append("Compute the requested ratio/average directly in SQL. Check both populations "
@@ -135,7 +138,8 @@ def review(question, payload, steps, schema=None):
     if not isinstance(columns, list) or not isinstance(rows, list):
         return ""
     reasons = []
-    if steps[-1].action in QUERY:
+    # An unsuccessful action does not supersede the last complete evidence.
+    if next((s for s in reversed(steps) if s.ok), None) is step:
         warning = conflict(question, sql, columns, schema)
         if warning:
             reasons.append(warning)
@@ -180,8 +184,20 @@ def review(question, payload, steps, schema=None):
     if result.get("truncated") and len(rows) >= result["row_count"]:
         reasons.append("The last query was truncated. Verify full coverage and requery if needed.")
     if len(rows) > 20 and len(columns) > 2:
-        reasons.append("Check the requested projection. For a list of records prefer only "
-                       "the identifier. Use source_step and exact columns without literal rows.")
+        reasons.append("Check which fields were requested. Preserve all explicitly requested "
+                       "columns. Reference a complete source_step instead of copying rows.")
+        if (request_for_records(question) and result.get("truncated") is False
+                and result.get("row_count") == len(rows) and result.get("rows") == rows
+                and result.get("columns") == columns and len(set(columns)) == len(columns)):
+            keys = [i for i, c in enumerate(columns) if isinstance(c, str)
+                    and re.fullmatch(r"\w+_id", c, re.I)
+                    and re.search(rf"\b{re.escape(c[:-3])}\w*\b", question, re.I)
+                    and all(r[i] is not None and str(r[i]).strip() for r in rows)
+                    and len({str(r[i]) for r in rows}) == len(rows)]
+            if len(keys) == 1:
+                example = {"source_step": step.step_index, "columns": [columns[keys[0]]]}
+                reasons.append("If only record identifiers are needed, use this action_input "
+                               "to keep every matching row: " + json.dumps(example))
     return " ".join(reasons)
 
 

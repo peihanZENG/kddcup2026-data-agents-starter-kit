@@ -30,7 +30,7 @@ rule is absent, use missing_evidence. Do not impute it from a distribution or co
 
 def stalled(task, steps):
     return (len(steps) >= 9 and steps[-1].action == "read_doc"
-            and sum(s.action == "read_doc" for s in steps) >= 6
+            and sum(s.action == "read_doc" for s in steps) >= 5
             and any(documents(task)))
 
 
@@ -75,6 +75,12 @@ def decision_messages(task, state, context, start, remaining):
     lines.append(f"{remaining} steps including answer. "
                  "Submit now by source_step if the last query calculated the answer. "
                  "Otherwise write the full calculation in one query. Do not repeat queries.")
+    if remaining == 1:
+        complete = [s.step_index for s in state.steps[start:] if s.ok and s.action == "query_data"
+                    and s.observation["content"].get("truncated") is False]
+        lines.append("Final step. Another query cannot be submitted in time. Choose answer "
+                     "with a supported source_step from " + str(complete) +
+                     " or missing_evidence if a necessary fact is absent.")
     return [ModelMessage(role="system", content=DECISION),
             ModelMessage(role="user", content="\n".join(lines))]
 

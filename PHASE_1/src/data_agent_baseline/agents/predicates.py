@@ -134,12 +134,20 @@ def matching_field(question, sql):
 
 def metric_candidates(question, schema):
     """Rank actual field names by lexical evidence. Do not invent abbreviations."""
-    prefix = BOUND.split(question, maxsplit=1)[0]
+    match = BOUND.search(question)
+    if not match:
+        return []
+    # A quantified plural noun typically constrains a group size, not its display fields.
+    if re.match(r"\s+[a-z]{2,}s\b", question[match.end():], re.I):
+        return []
+    prefix = question[:match.start()]
     cues = set(tokens(prefix)[-7:]) - {"the", "of", "in", "for", "and", "where", "with", "is"}
     scored = []
     for table, fields in schema.items():
         for field in fields:
             words = set(tokens(field))
+            if words <= {"number", "value", "amount", "total", "count", "average"}:
+                continue
             score = len(words & cues)
             if "avg" in words and cues & {"average", "mean"}:
                 score += 1

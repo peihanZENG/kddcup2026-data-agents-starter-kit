@@ -51,6 +51,30 @@ def actor_keys(question, schema):
     return keys if len({t for t, _ in keys}) >= 2 else []
 
 
+def derived_fields(question, schema):
+    """Prefer a unique verb stem supported by a real column, e.g. rated -> rate."""
+    stems = set()
+    for word in tokens(question):
+        if len(word) > 4 and word.endswith("ed"):
+            stems.update((word[:-2], word[:-1]))
+    return [f"{t}.{c}" for t, cols in schema.items() for c in cols
+            if c.casefold() in stems and len(c) > 2]
+
+
+def grouping_field(question, schema):
+    """Only use an explicitly named grouping dimension with one physical match."""
+    q = question.casefold()
+    if not re.search(r"\b(total|sum|average|mean|count|how many)\b", q):
+        return
+    dimensions = re.findall(r"\b(?:by|each|per)\s+([a-z]+)\b", q)
+    dimensions += re.findall(r"\bthe\s+([a-z]+)\s+of\b", q)
+    matches = [(t, c) for t, cols in schema.items() for c in cols
+               if c.casefold() in dimensions and c.casefold() not in
+               {"id", "number", "count", "total", "average", "amount", "sum", "value"}]
+    if len(matches) == 1:
+        return matches[0]
+
+
 def intent(question, inventory, schema=None):
     schema = schema or {}
     q = question.casefold()
@@ -64,6 +88,12 @@ def intent(question, inventory, schema=None):
     if re.search(r"\b\d+:\d\d:\d\d\b", q) and re.search(r'\b\d+:\d\d\.\d+', inventory):
         hints.append("The question gives whole seconds. Check fractional parts, leading "
                      "zero hours and all matches within the specified precision.")
+    if len(derived := derived_fields(question, schema)) == 1:
+        hints.append(f"Check the literal field {derived[0]} for the requested condition "
+                     "before substituting a different ordering or result column.")
+    if pair := grouping_field(question, schema):
+        hints.append(f"Check {pair[0]}.{pair[1]} as the requested grouping attribute. "
+                     "Verify its owning table and join before aggregating.")
     for table, field, other in schema_roles(q, schema):
         hints.append(f"Check ownership of {table}.{field} versus {', '.join(other[:3])}. "
                      "A related record's value may differ. Verify the join key.")
@@ -119,13 +149,27 @@ def conflict(question, sql, columns, schema=None):
     for table, field, _ in schema_roles(q, schema):
         if field.lower() in used and table.lower() not in used:
             return f"Check whether the requested attribute belongs to {table}.{field}."
+    if "group" in used and (pair := grouping_field(question, schema)):
+        table, field = pair
+        grouping = re.split(r"\bgroup\s+by\b", s)[-1]
+        if (not re.search(r"^\s*\d", grouping) and field.lower() not in
+                set(re.findall(r"\w+", re.sub(r"\bas\s+\w+", "", s)))):
+            return (f"Verify the grouping field {table}.{field}. Renaming a different "
+                    "attribute or grouping by a description can split totals incorrectly.")
     keys = actor_keys(question, schema)
     if keys and all(t.lower() in used for t, _ in keys):
         missing = [f"{t}.{c}" for t, c in keys if c.lower() not in used]
         if missing:
-            return "Verify the actor rather than the recipient. Check " + ", ".join(missing[:4])
+            return "Distinguish actor and recipient. Check " + ", ".join(missing[:4])
     if re.search(r"\b(?:where|having)\b", s) and (check := missing_bound(q, sql, schema)):
-        return f"Check comparison {check} at the requested grain. Verify any equivalent filter."
+        note = f"Check comparison {check} at the requested grain. Verify any equivalent filter."
+        if re.search(r"\bavg\s*\(\s*(?:\w+\.)?(?:avg|mean|average)\w*", s):
+            note += (" An average of precomputed averages changes the grain and weighting. "
+                     "Check whether each returned entity already has the requested measure.")
+        if "or" in used and len(re.findall(r"\bi?like\b", s)) >= 2:
+            note += (" Verify each alternative name match against the requested scope. "
+                     "Matching other attributes too can broaden the population.")
+        return note
     if (re.search(r"\bapproved\b", q) and "approved" not in used and "sum" in used
             and not re.search(r"\b(?:not|unapproved|regardless|any)\b", q)):
         return "Verify the approval filter and whether the measure represents actual expenditure."
@@ -139,10 +183,14 @@ def conflict(question, sql, columns, schema=None):
     if re.search(r"\b(?:average|mean)\b", q) and "or" in used and re.search(
         r"\bcount\s*\(\s*(?!distinct\b)\w+", s
     ):
-        return "Check whether alternative join paths duplicate the same entity before averaging."
-    if ([str(c).lower() for c in columns] == ["id"] and "text" in used
+        return ("Check whether alternative join paths duplicate the same entity. Compare "
+                "COUNT with COUNT(DISTINCT key) per group before averaging, using the "
+                "actual identifier of the counted item.")
+    if (len(columns) == 1 and tokens(str(columns[0]))[-1:] == ("id",)
+            and used & {"text", "body", "content"}
             and not re.search(r"\b(id|identifier|number|count|author)\b", q)):
-        return "Verify whether the requested output is text or its identifier."
+        return ("Verify whether the requested output is the actual text or its identifier. "
+                "If text was requested, use source_step and select its exact column.")
     return ""
 
 
