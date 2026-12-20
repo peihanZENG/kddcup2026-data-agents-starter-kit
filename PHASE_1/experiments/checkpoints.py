@@ -28,6 +28,7 @@ def fingerprint(config, tasks):
         "model": config.agent.model, "temperature": config.agent.temperature,
         "steps": config.agent.max_steps, "timeout": config.run.task_timeout_seconds,
         "recovery": config.agent.recovery_steps,
+        "verification": config.agent.verification,
         "tasks": tasks,
         "code": {p.relative_to(source).as_posix(): digest(p) for p in source.rglob("*.py")},
         "inputs": {p.relative_to(inputs).as_posix(): digest(p) for task in tasks

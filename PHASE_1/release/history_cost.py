@@ -35,7 +35,7 @@ def measure(task, trace):
         if step.observation.get("programmatic"):
             steps.append(step)
             continue
-        in_recovery = in_recovery or rescue.stalled(task, steps)
+        in_recovery = in_recovery or len(steps) >= 16 or rescue.stalled(task, steps)
         if in_recovery:
             counts["recovery_calls"] += 1
         else:
@@ -46,7 +46,8 @@ def measure(task, trace):
                 counts["summarized"] += len(summarize_steps(steps[:-2]))
                 counts["calls_with_summary"] += 1
         steps.append(step)
-    if counts["ordinary_calls"] + counts["recovery_calls"] != len(trace["usage"]):
+    counts["verification_calls"] = trace.get("verification", {}).get("calls", 0)
+    if sum(counts[k] for k in ("ordinary_calls", "recovery_calls", "verification_calls")) != len(trace["usage"]):
         raise ValueError(f"Call count mismatch for {task.task_id}")
     return counts
 

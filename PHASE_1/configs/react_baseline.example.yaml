@@ -7,6 +7,7 @@ agent:
   api_key: YOUR_API_KEY
   max_steps: 16
   recovery_steps: 4
+  verification: tree
   temperature: 0.0
 
 run:

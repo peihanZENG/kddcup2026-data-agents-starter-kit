@@ -40,7 +40,7 @@ class OpenAIModelAdapter:
         self.temperature = temperature
         self.usage: list[dict[str, int | None]] = []
 
-    def complete(self, messages: list[ModelMessage]) -> str:
+    def complete(self, messages: list[ModelMessage], *, timeout=None) -> str:
         if not self.api_key:
             raise RuntimeError("Missing model API key in config.agent.api_key.")
 
@@ -54,6 +54,7 @@ class OpenAIModelAdapter:
             http_client=DefaultHttpxClient(event_hooks={"request": [count_request]}),
             api_key=self.api_key,
             base_url=self.api_base,
+            **({"timeout": timeout, "max_retries": 0} if timeout else {}),
         )
 
         try:
@@ -63,6 +64,8 @@ class OpenAIModelAdapter:
                 temperature=self.temperature
             )
         except APIError as exc:
+            self.usage.append({"prompt_tokens": None, "completion_tokens": None,
+                               "retries": max(0, attempts - 1)})
             raise RuntimeError(f"Model request failed: {exc}") from exc
         finally:
             client.close()

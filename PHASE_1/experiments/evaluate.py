@@ -126,7 +126,8 @@ def analyze(task, run, dataset):
     automatic = sum(bool(s["observation"].get("programmatic")) for s in steps)
 
     def total(key):
-        if usage and len(usage) == len(steps) - automatic and all(u.get(key) is not None for u in usage):
+        extra = trace.get("verification", {}).get("calls", 0)
+        if usage and len(usage) == len(steps) - automatic + extra and all(u.get(key) is not None for u in usage):
             return sum(u[key] for u in usage)
         return None
 

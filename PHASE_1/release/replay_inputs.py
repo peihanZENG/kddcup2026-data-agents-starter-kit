@@ -39,7 +39,11 @@ def reconstruct(agent, task, trace):
         if start is None and react.rescue.stalled(task, state.steps):
             start = len(state.steps)
             context = react.rescue.facts_context(task)
-        if start is None:
+        if len(state.steps) >= agent.config.max_steps and hasattr(react, "restart_messages"):
+            messages = react.restart_messages(
+                task, state, agent.config.max_steps, agent.config.max_steps + 4 - len(state.steps)
+            )
+        elif start is None:
             messages = agent._build_messages(task, state)
         else:
             messages = react.rescue.decision_messages(
@@ -56,7 +60,7 @@ def reconstruct(agent, task, trace):
         state.steps.append(step)
         if step.action == "read_doc" and hasattr(react, "anchored_facts"):
             state.inventory = base + react.anchored_facts(task.question, state.steps)
-    if len(calls) != len(trace["usage"]):
+    if len(calls) + trace.get("verification", {}).get("calls", 0) != len(trace["usage"]):
         raise ValueError(f"Inconsistent call count for {task.task_id}")
     return calls
 

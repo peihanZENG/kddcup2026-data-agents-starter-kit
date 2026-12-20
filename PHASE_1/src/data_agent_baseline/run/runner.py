@@ -14,6 +14,7 @@ from typing import Any
 
 from data_agent_baseline.agents.model import OpenAIModelAdapter
 from data_agent_baseline.agents.finalize import finalize
+from data_agent_baseline.agents.verifier import verify_candidate
 from data_agent_baseline.agents.projection import project
 from data_agent_baseline.agents.reconcile import percentage_projection, reconcile
 from data_agent_baseline.agents.react import ReActAgent, ReActAgentConfig
@@ -106,6 +107,7 @@ def _run_single_task_core(
 ) -> dict[str, Any]:
     public_dataset = DABenchPublicDataset(config.dataset.root_path)
     task = public_dataset.get_task(task_id)
+    deadline = perf_counter() + (config.run.task_timeout_seconds or 600) - 10
 
     agent = ReActAgent(
         model=model or build_model_adapter(config),
@@ -118,6 +120,7 @@ def _run_single_task_core(
     payload = project(task.question, payload)
     payload = reconcile(task, payload)
     payload = percentage_projection(task.question, payload)
+    payload = verify_candidate(task, payload, agent.model, config.agent.verification, deadline)
     if isinstance(agent.model, OpenAIModelAdapter):
         payload["usage"] = agent.model.usage[offset:]
     return payload

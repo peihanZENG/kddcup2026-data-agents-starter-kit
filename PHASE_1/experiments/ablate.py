@@ -10,6 +10,7 @@ from data_agent_baseline.agents.projection import project
 from data_agent_baseline.agents.reconcile import percentage_projection, reconcile
 from data_agent_baseline.agents.semantics import precision_fix
 from data_agent_baseline.agents.submission import resolve_answer
+from data_agent_baseline.agents.verifier import replay
 from data_agent_baseline.benchmark.dataset import DABenchPublicDataset
 from evaluate import compare, normalized, read_json, table
 
@@ -36,7 +37,11 @@ def stages(task, original):
     yield "projected", result
     result = reconcile(task, result)
     yield "enumerated", result
-    yield "percentage", percentage_projection(task.question, result)
+    result = percentage_projection(task.question, result)
+    yield "percentage", result
+    log = original.get("verification", {})
+    yield "check", {**result, "answer": replay(result["answer"], log, allow_test=False)}
+    yield "tree", {**result, "answer": replay(result["answer"], log)}
     yield "archived", original
 
 

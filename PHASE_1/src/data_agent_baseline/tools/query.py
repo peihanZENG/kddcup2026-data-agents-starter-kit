@@ -6,6 +6,7 @@ import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from threading import Timer
 
 from data_agent_baseline.tools.catalog import DATABASES, files, sample, tables
 from data_agent_baseline.tools.evidence import documents, register_documents, evidence_hint
@@ -108,7 +109,7 @@ def load_sqlite(conn, name, path: Path, table, fields):
         conn.unregister("_batch")
 
 
-def query_data(task, sql: str, limit: int = 50):
+def query_data(task, sql: str, limit: int = 50, *, budget_seconds=None):
     import duckdb
 
     if not 1 <= limit <= 500:
@@ -146,6 +147,9 @@ def query_data(task, sql: str, limit: int = 50):
                 literal = source.replace("'", "''")
                 conn.execute(f"CREATE TEMP VIEW {quoted(alias)} AS "
                              f"SELECT * FROM doc_records WHERE source='{literal}'")
+        timer = Timer(budget_seconds, conn.interrupt) if budget_seconds else None
+        if timer:
+            timer.start()
         try:
             cursor = conn.execute(sql)
         except duckdb.BinderException as exc:
@@ -168,6 +172,10 @@ def query_data(task, sql: str, limit: int = 50):
             raise ValueError(str(exc).splitlines()[0] + "\nBound schema: " +
                              " | ".join(schemas)[:700] +
                              ". Repair the referenced field on its own relation.") from exc
+        finally:
+            if timer:
+                timer.cancel()
+                timer.join()
         columns = [item[0] for item in cursor.description]
         rows = cursor.fetchmany(limit + 1)
         return {
