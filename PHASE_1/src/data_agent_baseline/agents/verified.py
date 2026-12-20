@@ -49,9 +49,12 @@ def period_metric(question, columns, rows, steps, ref):
                 or (ref is not None and ref != step["step_index"])):
             continue
         data = step["observation"]["content"]
-        if (data.get("truncated") is False and data.get("row_count") == len(rows)
-                and [c.casefold() for c in data["columns"]] == names
-                and Counter(tuple(map(cell, row)) for row in data["rows"]) == tuples):
+        fields = [c.casefold() for c in data["columns"]]
+        if (data.get("truncated") is not False or data.get("row_count") != len(rows)
+                or len(set(names)) != len(names) or any(fields.count(c) != 1 for c in names)):
+            continue
+        positions = [fields.index(c) for c in names]
+        if Counter(tuple(cell(r[i]) for i in positions) for r in data["rows"]) == tuples:
             return names.index(field), step["step_index"]
     return None
 
