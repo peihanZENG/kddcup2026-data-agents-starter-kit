@@ -682,7 +682,7 @@ A fresh extraction passed all 94 tests, generated both synthetic suites, ran a t
 
 Course file SHA-256 digests for the local handoff on 2026-12-20
 
-- DSAA4032_Written_Assignment.zip  `0631c80c2c799c53f7a7d0a06c88d4c7dedb24071261156905e9fa938a3247f6`
+- DSAA4032_Written_Assignment.zip  `f8be19e493a4c8393c8504aad67f4bad42bc0fe77cb71ef5d4fc42fb11f09782`
 - DSAA4032_Project_Report.pdf  `7846dcbf4b14acbf4b0b71bd31c52924e631e88beda1a8c9f558894c8205138c`
 
 The separate report and runtime archive stay local. A GitHub push does not submit coursework.
