@@ -658,3 +658,7 @@ V13b 的 41 题原始内容匹配中，17 题表头一致，24 题表头不同�
 3. 固定任务清单、对照组、运行命令、配置、验收指标。
 4. 实施后的提交、run ID、结果、异常和复核方法。
 5. 是否保留改动、理由、报告可引用的证据与仍未验证的结论。
+
+### 2026-12-20 · Course submission plan
+
+Freeze the V21 runtime (bedcbe4, evaluation tools at bce9406) on peihan/course-submission. V21b only has selected-panel evidence. Do not tune on the public tasks again. Compare V0, V17b, V20 and V21 on the same 50 tasks, audit final outputs and replay postprocessing. Package an offline Windows environment with a locked alternative setup. Accept only after source verification, tests from a clean extraction, a local mock model run and a five-page PDF review. Keep credentials, data and raw traces out of Git and the submission.
