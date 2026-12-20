@@ -1,4 +1,12 @@
-# DSAA 4032 · Phase 1 data agent (V21)
+# DSAA 4032 · Phase 1 data agent (V22 experiment)
+
+This branch tests recovery under the original 16-action limit. V22 inference
+was frozen at `ebbe828`. The V21 course handoff remains on
+`peihan/course-submission` at `e4e1f22`. See [the comparison](V22.md) for
+the release decision, test protocol and commands. The source checkout uses
+the uv instructions below and has 106 unit tests.
+
+## V21 package instructions
 
 The course ZIP contains the V21 inference source from commit `bedcbe4`, the
 evaluation tools at `bce9406`, and a portable Windows x64 runtime. Commands

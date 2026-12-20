@@ -708,3 +708,9 @@ Freeze code before comparison. Run the same public 50 tasks serially on qwen3.5-
 ### Replication decision before the second V22 run
 
 V22 scored 38/50 against 39/50 in the archived V21 run. The preplanned V21 rerun with the same manifest scored 35/50. The comparison changes sign with the control. Freeze both revisions and add exactly one full V22 repeat. Report both trials per version and compare their means, cost and transfer checks without pooling the fixtures or selecting individual predictions. Preserve the delivery when the difference remains too small to distinguish from the observed run variation. Treat two trials as descriptive evidence only.
+
+### V22 decision after four completed public runs
+
+The [comparison and reproduction notes](V22.md) include every trial. Across the same 50 inputs, Full and Paired averaged 37 on V21 and 39 on V22. The gaps were −1 and +5. The V21 spread was four tasks. V22 reduced average wall time by 3.63% and reported tokens by 0.44%. One candidate call retried, so unreported usage may be missing. V22 passed 106 unit tests, a local mock service test and all output replay checks. Both versions were checked on 28 additional author-designed cases.
+
+Retain V21 on peihan/course-submission at e4e1f22 because the average gap remains within the observed variation. The separate five-page local report adds the recovery experiment on page 5. The V21 ZIP stayed byte-identical. The updated report has SHA-256 02ba42db75d6847ca3a9042b6f7e0394a8d78250e9934981db67f85cd2da8b80. The report, archives, local configuration, fixtures generated at runtime and raw traces stay out of Git.
