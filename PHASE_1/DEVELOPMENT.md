@@ -662,3 +662,27 @@ V13b 的 41 题原始内容匹配中，17 题表头一致，24 题表头不同�
 ### 2026-12-20 · Course submission plan
 
 Freeze the V21 runtime (bedcbe4, evaluation tools at bce9406) on peihan/course-submission. V21b only has selected-panel evidence. Do not tune on the public tasks again. Compare V0, V17b, V20 and V21 on the same 50 tasks, audit final outputs and replay postprocessing. Package an offline Windows environment with a locked alternative setup. Accept only after source verification, tests from a clean extraction, a local mock model run and a five-page PDF review. Keep credentials, data and raw traces out of Git and the submission.
+
+#### Release verification
+
+The submitted runtime has no Git diff against bedcbe4 under src. The source tree retains the line endings of the original V21 experiment because checkpoints hash the actual bytes. The example config sets qwen3.5-35b-a3b, temperature 0, one worker, 16 steps and a 600 s timeout.
+
+From PHASE_1 with the locked environment, use the following commands. The audit requires the original local archive, including private traces and the public data. Paths below assume parallel release and development worktrees. No new model calls are made.
+
+```powershell
+python release/audit.py ../../official-starter-kit/PHASE_1 --output artifacts/comparison.json
+python release/build.py DSAA4032_Written_Assignment.zip
+```
+
+Build in a clean uv environment on Windows x64 with Python 3.10.18. The builder takes installed dependencies from that interpreter. Use a new output path outside Git or keep it untracked. The ZIP includes only the submission files and runtime. Its manifest covers each file except the manifest itself. Archive metadata and compression can vary between builds.
+
+Recomputed V0, V17b, V20 and V21 full-column matches were 25, 43, 33 and 39 out of 50. V21 gained 16 and lost two against V0. The V21 fingerprint and 50 completion markers checked out. Replay reproduced every saved outcome. Historical transfer and contrast runs returned 11/12 and 8/8 respectively for both V17c and V21. The report uses the V21 run only for final results.
+
+A fresh extraction passed all 94 tests, generated both synthetic suites, ran a two-call loopback mock task through the CLI, imported the bundled dependencies, and reproduced the seven-row cross-source query on Demo task 269. The endpoint and key were excluded from the archive. No new live model benchmark or hidden evaluation was run.
+
+Course file SHA-256 digests for the local handoff on 2026-12-20
+
+- DSAA4032_Written_Assignment.zip  `0631c80c2c799c53f7a7d0a06c88d4c7dedb24071261156905e9fa938a3247f6`
+- DSAA4032_Project_Report.pdf  `7846dcbf4b14acbf4b0b71bd31c52924e631e88beda1a8c9f558894c8205138c`
+
+The separate report and runtime archive stay local. A GitHub push does not submit coursework.

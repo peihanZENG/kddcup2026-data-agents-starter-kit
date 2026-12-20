@@ -2,7 +2,7 @@ dataset:
   root_path: data/public/input
 
 agent:
-  model: YOUR_MODEL_NAME
+  model: qwen3.5-35b-a3b
   api_base: YOUR_API_BASE_URL
   api_key: YOUR_API_KEY
   max_steps: 16
@@ -10,6 +10,6 @@ agent:
 
 run:
   output_dir: artifacts/runs
-  run_id: example_run_id
-  max_workers: 8
+  run_id: null
+  max_workers: 1
   task_timeout_seconds: 600
