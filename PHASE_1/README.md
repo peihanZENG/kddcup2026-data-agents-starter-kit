@@ -8,8 +8,13 @@ For a checkout use the uv route below.
 The agent keeps V22's 16-action loop and checks a named period measure against
 the projection of complete SQL tuples. A unique mapping of columns and a
 multiset match are required. This last check uses no additional model calls.
-The wider recovery and independent verification experiments are isolated on
-the GitHub branch `peihan/v23-verifier`. They are disabled in this package.
+The V23-L row of Table 3 in the report corresponds to this package. The
+[experimental branch](https://github.com/peihanZENG/kddcup2026-data-agents-starter-kit/tree/peihan/v23-verifier/PHASE_1)
+contains the separate P0 recovery and P1 independent verifier experiments.
+
+**For grading on Windows**, extract the ZIP, create and edit the YAML
+configuration in Section 2, then run `run-benchmark` in Section 3. The
+offline checks in Section 1 need no course account. Section 4 is optional.
 
 ## 1. Start the environment
 
@@ -47,10 +52,12 @@ cp configs/react_baseline.example.yaml configs/react_baseline.local.yaml
 
 For the remaining commands replace `.\run.cmd` with `uv run --frozen dabench`
 and `.\runtime\python.exe` with `uv run --frozen python` on this route.
+Use forward slashes on POSIX. The last command above already creates the YAML copy.
 
 ## 2. Supply inputs and model access
 
-On Windows create the local configuration once.
+On Windows create the local configuration once from the extracted ZIP root.
+Skip this command if the local file already exists.
 
 ```powershell
 Copy-Item configs/react_baseline.example.yaml configs/react_baseline.local.yaml
@@ -76,7 +83,11 @@ account in an isolated evaluation environment with only intended inputs and
 a scoped model credential. The Python worker is not a security sandbox.
 Keep local configs and traces private. Do not expose reference outputs to inference.
 
-## 3. Run
+## 3. Run the agent
+
+The first two commands inspect local inputs. The third makes real model
+requests on one task. The fourth runs the full batch, including that task,
+so omit the single-task command if you only need one full evaluation.
 
 ```powershell
 .\run.cmd status --config configs/react_baseline.local.yaml
@@ -95,7 +106,16 @@ The CLI may exit normally after recording such failures.
 
 ## 4. Reproduce the report diagnostics
 
-Use the unit-test environment variables above for all Windows experiment commands.
+Run these commands from the same extracted root, using the public Demo for
+which you have references. Set these variables again in a new PowerShell session.
+
+```powershell
+$env:PYTHONPATH = (Resolve-Path src).Path
+$env:PYTHONUTF8 = "1"
+```
+
+Every fresh `run_dev.py` batch sends model requests. Do not repeat a paid
+run just to analyze it. Reuse an existing run from this driver when available.
 Keep the default output root and choose a new run ID. This serial driver adds
 per-task timing and integrity checks. To resume the identical job append
 `--resume` to the first command. Only after inference, make the public references
@@ -142,9 +162,19 @@ stage with the archived output. The other release tools support these checks.
 .\runtime\python.exe release/compare.py artifacts/runs/control artifacts/runs/replica data/public artifacts/comparison.json
 ```
 
-The comparison requires a second sealed run called control, e.g. a run
-produced by V22 with the same public dataset. The history measurement holds
-actions fixed and reports characters, not service token counts.
+For the second command only, supply a second sealed run called `control`,
+e.g. a run produced by V22 with the same public dataset. Both directories
+must contain `manifest.json`, `summary.json` and the per-task completion
+records written by `experiments/run_dev.py`. A standard CLI benchmark
+does not produce these extra integrity records.
+
+The history measurement holds actions fixed and reports character counts.
+Table 2 used the first V22 run. A worker killed at the deadline may have
+no saved history. Such tasks are listed in `timeouts_without_history`.
+The comparison keeps those failures and elapsed times, leaves their token
+cells blank, marks the reported token sum as a lower bound and suppresses
+the token percentage change. This is why Table 3 has a lower bound for
+V23-L. The course's hidden scores cannot be computed from these diagnostics.
 
 ## Provenance
 

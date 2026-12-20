@@ -24,6 +24,18 @@ def measure(root, dataset, tasks):
         prediction = evaluate.table(folder / "prediction.csv") if row["valid"] else []
         gold = evaluate.table(dataset / "output" / task / "gold.csv")
         row["paired"] = ablate.paired(prediction, gold)
+        if (
+            row["status"] == "timeout"
+            and not row["valid"]
+            and not row["steps"]
+            and row["wall"] is not None
+            and row["prompt_tokens"] is None
+            and row["completion_tokens"] is None
+        ):
+            row["tokens"] = None
+            rows.append(row)
+            print(f"{root.name}/{task}: timed out. Token total is a lower bound.", file=sys.stderr)
+            continue
         if any(row[k] is None for k in ("prompt_tokens", "completion_tokens", "wall", "retries")):
             raise ValueError(f"Missing cost or timing information for {root.name}/{task}")
         row["tokens"] = row["prompt_tokens"] + row["completion_tokens"]
@@ -31,8 +43,12 @@ def measure(root, dataset, tasks):
     summary = evaluate.summarize(rows)
     summary.update(
         paired=sum(r["paired"] for r in rows),
-        tokens=sum(r["tokens"] for r in rows),
-        miss_tokens=sum(r["tokens"] for r in rows if not r["columns_full"]),
+        missing_ledgers=sum(r["tokens"] is None for r in rows),
+        tokens_are_lower_bound=any(r["tokens"] is None for r in rows),
+        tokens=sum(r["tokens"] for r in rows if r["tokens"] is not None),
+        miss_tokens=sum(
+            r["tokens"] for r in rows if not r["columns_full"] and r["tokens"] is not None
+        ),
         miss_seconds=round(sum(r["wall"] for r in rows if not r["columns_full"]), 3),
     )
     return {"run": root.name, "summary": summary, "tasks": rows}
@@ -57,6 +73,9 @@ def compare(control, candidate, dataset):
             for name, value in (("gains", True), ("losses", False))
         }
     for metric in ("tokens", "wall", "wall_median", "wall_p95"):
+        if metric == "tokens" and any(r["summary"]["tokens_are_lower_bound"] for r in (a, b)):
+            changes["tokens_pct"] = None
+            continue
         baseline = a["summary"][metric]
         changes[metric + "_pct"] = (
             round(100 * (b["summary"][metric] / baseline - 1), 2) if baseline else None
@@ -100,6 +119,8 @@ def main():
                 for k in metrics
                 + [
                     "n",
+                    "missing_ledgers",
+                    "tokens_are_lower_bound",
                     "wall_median",
                     "wall_p95",
                     "miss_tokens",

@@ -1,4 +1,4 @@
-"""Measure how much history V21 sends, holding actions and tool observations fixed.
+"""Measure bounded history on recorded trajectories with fixed actions and observations.
 
 Run from PHASE_1 with a local run directory and the corresponding input directory.
 No credentials, model calls or reference answers are needed.
@@ -57,13 +57,24 @@ def main():
     parser.add_argument("inputs", type=Path)
     args = parser.parse_args()
     total = Counter()
+    unrecorded = []
     for task in DABenchPublicDataset(args.inputs).iter_tasks():
         trace = args.run / task.task_id / "trace.json"
-        counts = measure(task, json.loads(trace.read_text(encoding="utf-8")))
+        record = json.loads(trace.read_text(encoding="utf-8"))
+        if (
+            record["task_id"] == task.task_id
+            and not record["succeeded"]
+            and not record["steps"]
+            and not record.get("usage")
+            and "timed out" in (record.get("failure_reason") or "").lower()
+        ):
+            unrecorded.append(task.task_id)
+            continue
+        counts = measure(task, record)
         total.update(counts)
         total["tasks"] += 1
         total["tasks_with_savings"] += counts["all_pairs"] > counts["summarized"]
-    print(json.dumps(dict(total), indent=2))
+    print(json.dumps({**total, "timeouts_without_history": unrecorded}, indent=2))
     if total["all_pairs"]:
         print(
             f"Reduction in history characters: {1 - total['summarized'] / total['all_pairs']:.2%}"
