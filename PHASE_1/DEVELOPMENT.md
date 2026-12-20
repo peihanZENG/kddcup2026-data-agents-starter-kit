@@ -683,6 +683,16 @@ A fresh extraction passed all 94 tests, generated both synthetic suites, ran a t
 Course file SHA-256 digests for the local handoff on 2026-12-20
 
 - DSAA4032_Written_Assignment.zip  `f8be19e493a4c8393c8504aad67f4bad42bc0fe77cb71ef5d4fc42fb11f09782`
-- DSAA4032_Project_Report.pdf  `7846dcbf4b14acbf4b0b71bd31c52924e631e88beda1a8c9f558894c8205138c`
+- DSAA4032_Project_Report.pdf  `e9172441933befec2e3314e7e228c7df72f813f959b568fcdf227f2441a70e59`
 
 The separate report and runtime archive stay local. A GitHub push does not submit coursework.
+
+#### Report revision and history replay
+
+The report now separates the upstream starter (069ee5b) from the measured V0 baseline (f11e94c). No inference or ZIP change. To reproduce the history comparison from PHASE_1, use the V21 source and a saved run with its input tree.
+
+```powershell
+python release/history_cost.py artifacts/runs/cdm_v21_full data/public/input
+```
+
+Keep both the actions and the bounded V21 renderer fixed. Across 50 tasks, 297 normal calls and 16 separate recovery calls, the normal history under all-pair retention contained 1,725,819 characters. Summarizing exchanges before the two most recent reduced this to 885,046 (48.72% fewer). Summaries occurred in 150 calls. The V21 message builder reproduced the summarized character total for each task after excluding fixed text and recovery cues. This comparison measures character counts only. It does not isolate accuracy or model-service token effects.
