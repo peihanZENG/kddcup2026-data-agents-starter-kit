@@ -17,6 +17,7 @@ from data_agent_baseline.agents.prompt import (
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
+from data_agent_baseline.agents.integrity import challenge, restart_messages, check_restart
 from data_agent_baseline.agents.guards import anchored_facts, numeric_hint, retry_hint
 from data_agent_baseline.agents.ordinal import ordinal_hint
 from data_agent_baseline.agents.intent import conflict, intent
@@ -31,6 +32,7 @@ from data_agent_baseline.tools.registry import ToolRegistry
 @dataclass(frozen=True, slots=True)
 class ReActAgentConfig:
     max_steps: int = 16
+    recovery_steps: int = 0
 
 
 def _strip_json_fence(raw_response: str) -> str:
@@ -129,9 +131,14 @@ class ReActAgent:
         state.inventory += numeric_hint(task)
         inventory = state.inventory
         rescue_start = None
-        for step_index in range(1, self.config.max_steps + 1):
+        normal = self.config.max_steps
+        cap = normal + min(6, max(0, self.config.recovery_steps))
+        for step_index in range(1, cap + 1):
+            restart = step_index > normal
+            if step_index == normal + 1:
+                rescue_start = normal
             agreed = agreed_records(task.question, state.steps)
-            if agreed and "answer" in self.tools.handlers:
+            if agreed and not restart and "answer" in self.tools.handlers:
                 payload, references = agreed
                 result = self.tools.execute(task, "answer", payload)
                 observation = {"ok": result.ok, "tool": "answer", "content": result.content,
@@ -145,7 +152,8 @@ class ReActAgent:
             if rescue_start is None and rescue.stalled(task, state.steps):
                 rescue_start = len(state.steps)
                 context = rescue.facts_context(task)
-            messages = (self._build_messages(task, state) if rescue_start is None else
+            messages = (restart_messages(task, state, normal, cap - len(state.steps)) if restart else
+                        self._build_messages(task, state) if rescue_start is None else
                         rescue.decision_messages(task, state, context, rescue_start,
                                                  self.config.max_steps - len(state.steps)))
             raw_response = self.model.complete(messages)
@@ -154,6 +162,8 @@ class ReActAgent:
                 payload = model_step.action_input
                 if rescue_start is not None:
                     payload = rescue.validate(model_step, state.steps, rescue_start, task.question)
+                    if restart and model_step.action == "query_data":
+                        check_restart(payload["sql"], state.steps)
                     if model_step.action == "missing_evidence":
                         state.failure_reason = "Missing evidence: " + payload["reason"][:400]
                         state.steps.append(StepRecord(
@@ -167,8 +177,10 @@ class ReActAgent:
                         checked = precision_fix(task.question, payload, state.steps)
                         precision_restored = checked is not payload
                         payload = checked
-                    if rescue_start is None and step_index <= self.config.max_steps - 4:
-                        feedback = review(task.question, payload, state.steps, schema)
+                    if rescue_start is None and step_index <= normal - 2:
+                        feedback = challenge(task.question, payload, state.steps, schema)
+                        if not feedback and step_index <= normal - 4:
+                            feedback = review(task.question, payload, state.steps, schema)
                         if feedback:
                             state.steps.append(review_step(step_index, raw_response, feedback))
                             continue

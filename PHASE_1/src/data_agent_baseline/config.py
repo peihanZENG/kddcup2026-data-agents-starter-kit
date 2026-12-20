@@ -28,6 +28,7 @@ class AgentConfig:
     api_key: str = ""
     max_steps: int = 16
     temperature: float = 0.0
+    recovery_steps: int = 4
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +74,7 @@ def load_app_config(config_path: Path) -> AppConfig:
         api_key=str(agent_payload.get("api_key", agent_defaults.api_key)),
         max_steps=int(agent_payload.get("max_steps", agent_defaults.max_steps)),
         temperature=float(agent_payload.get("temperature", agent_defaults.temperature)),
+        recovery_steps=int(agent_payload.get("recovery_steps", agent_defaults.recovery_steps)),
     )
     raw_run_id = run_payload.get("run_id")
     run_id = run_defaults.run_id

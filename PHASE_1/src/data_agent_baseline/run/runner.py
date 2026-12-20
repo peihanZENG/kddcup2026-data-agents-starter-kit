@@ -110,7 +110,8 @@ def _run_single_task_core(
     agent = ReActAgent(
         model=model or build_model_adapter(config),
         tools=tools or create_default_tool_registry(),
-        config=ReActAgentConfig(max_steps=config.agent.max_steps),
+        config=ReActAgentConfig(max_steps=config.agent.max_steps,
+                                recovery_steps=config.agent.recovery_steps),
     )
     offset = len(getattr(agent.model, "usage", []))
     payload = finalize(task.question, agent.run(task).to_dict())
