@@ -696,3 +696,11 @@ python release/history_cost.py artifacts/runs/cdm_v21_full data/public/input
 ```
 
 Keep both the actions and the bounded V21 renderer fixed. Across 50 tasks, 297 normal calls and 16 separate recovery calls, the normal history under all-pair retention contained 1,725,819 characters. Summarizing exchanges before the two most recent reduced this to 885,046 (48.72% fewer). Summaries occurred in 150 calls. The V21 message builder reproduced the summarized character total for each task after excluding fixed text and recovery cues. This comparison measures character counts only. It does not isolate accuracy or model-service token effects.
+
+### 2026-12-20 · V22 evaluation plan
+
+Branch peihan/v22-recovery starts at e4e1f22 with V21 inference bedcbe4 preserved on peihan/course-submission. Keep the V21 archive and handoff intact pending the decision. The local personalized report has a separate cover-line edit.
+
+P0 hypotheses: sampled numeric evidence can expose lexical order errors without coercing identifiers. Compact source-backed entity references can survive history compression and the switch to rescue. Actual relation schemas should make retries after binding failures productive. Carry forward the V21b preview safeguards and advisory deduplication. For P1, test narrowly scoped advice about output columns and units of aggregation, never domain-specific SQL or matching by task ID.
+
+Freeze code before comparison. Run the same public 50 tasks serially on qwen3.5-35b-a3b, temperature zero, 16 actions, 600 seconds. Keep failed tasks. Compare full column and paired row matches, exact cells, nonempty CSVs, end-to-end duration (total, median, P95), all recorded service tokens and error counts. Compare stored V21 with a fresh candidate. Exercise synthetic controls including changed schemas and counterexamples. No splicing. Prefer switching only for a full and paired improvement without material cost or transfer regressions. If close, use a fresh V21 control to check variation. Longer search or parallel sampling is a separate experiment.
