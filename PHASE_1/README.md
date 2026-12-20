@@ -1,10 +1,15 @@
-# DSAA 4032 · Phase 1 data agent (V22 experiment)
+# DSAA 4032 · V23 experimental agent
 
-This branch tests recovery under the original 16-action limit. V22 inference
-was frozen at `ebbe828`. The V21 course handoff remains on
-`peihan/course-submission` at `e4e1f22`. See [the comparison](V22.md) for
-the release decision, test protocol and commands. The source checkout uses
-the uv instructions below and has 106 unit tests.
+This checkout contains the P0 and P1 experiments. See [the results and
+reproduction instructions](V23.md) for measurements and limitations.
+The selected code package is on [peihan/v23-lean](https://github.com/peihanZENG/kddcup2026-data-agents-starter-kit/tree/peihan/v23-lean/PHASE_1).
+The V22 control remains at 5be1810.
+
+For this source checkout follow the uv setup below. The V23 experiment
+uses 16 normal actions, recovery_steps (default 4, bounded to 0–6) and
+verification (tree, check, or the quoted string "off"). Run each experiment
+in a fresh directory. Verify the source and policy with --resume. The test
+suite has 121 tests. The following V21 archive instructions are historical.
 
 ## V21 package instructions
 

@@ -25,6 +25,17 @@ def measure(root, dataset, tasks):
         gold = evaluate.table(dataset / "output" / task / "gold.csv")
         row["paired"] = ablate.paired(prediction, gold)
         row["unreported_calls"] = 0
+        if row["status"] in {"timeout", "model_error"} and row["prompt_tokens"] is None:
+            if row["wall"] is None or row["valid"]:
+                raise ValueError(f"Inconsistent termination for {root.name}/{task}")
+            row.update(tokens=None, unreported_calls=None)
+            print(
+                f"WARNING {root.name}/{task} has no final usage ledger. "
+                "Keep this failed task and its elapsed time.",
+                file=sys.stderr,
+            )
+            rows.append(row)
+            continue
         if row["prompt_tokens"] is None or row["completion_tokens"] is None:
             trace = evaluate.read_json(folder / "trace.json")
             usage = trace["usage"]
@@ -50,11 +61,16 @@ def measure(root, dataset, tasks):
         rows.append(row)
     summary = evaluate.summarize(rows)
     summary.update(
-        unreported_calls=sum(r["unreported_calls"] for r in rows),
-        tokens_are_lower_bound=any(r["unreported_calls"] for r in rows),
+        unreported_calls=sum(
+            r["unreported_calls"] for r in rows if r["unreported_calls"] is not None
+        ),
+        missing_ledgers=sum(r["tokens"] is None for r in rows),
+        tokens_are_lower_bound=any(r["tokens"] is None or r["unreported_calls"] for r in rows),
         paired=sum(r["paired"] for r in rows),
-        tokens=sum(r["tokens"] for r in rows),
-        miss_tokens=sum(r["tokens"] for r in rows if not r["columns_full"]),
+        tokens=sum(r["tokens"] for r in rows if r["tokens"] is not None),
+        miss_tokens=sum(
+            r["tokens"] for r in rows if not r["columns_full"] and r["tokens"] is not None
+        ),
         miss_seconds=round(sum(r["wall"] for r in rows if not r["columns_full"]), 3),
     )
     return {"run": root.name, "summary": summary, "tasks": rows}
