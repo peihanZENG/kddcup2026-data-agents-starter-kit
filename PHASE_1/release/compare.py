@@ -24,12 +24,34 @@ def measure(root, dataset, tasks):
         prediction = evaluate.table(folder / "prediction.csv") if row["valid"] else []
         gold = evaluate.table(dataset / "output" / task / "gold.csv")
         row["paired"] = ablate.paired(prediction, gold)
+        row["unreported_calls"] = 0
+        if row["prompt_tokens"] is None or row["completion_tokens"] is None:
+            trace = evaluate.read_json(folder / "trace.json")
+            usage = trace["usage"]
+            optional = trace.get("verification", {}).get("calls", 0)
+            expected = len(trace["steps"]) - row["programmatic"] + optional
+            if len(usage) != expected or not optional:
+                raise ValueError(f"Missing model calls for {root.name}/{task}")
+            keys = ("prompt_tokens", "completion_tokens")
+            unknown = [i for i, u in enumerate(usage) if any(u[k] is None for k in keys)]
+            if not unknown or min(unknown) < len(usage) - optional:
+                raise ValueError(f"Missing primary usage for {root.name}/{task}")
+            row["unreported_calls"] = len(unknown)
+            for key in keys:
+                row[key] = sum(u[key] for u in usage if u[key] is not None)
+            print(
+                f"WARNING {root.name}/{task} tokens are a lower bound, "
+                f"{len(unknown)} optional calls missing usage",
+                file=sys.stderr,
+            )
         if any(row[k] is None for k in ("prompt_tokens", "completion_tokens", "wall", "retries")):
             raise ValueError(f"Missing cost or timing information for {root.name}/{task}")
         row["tokens"] = row["prompt_tokens"] + row["completion_tokens"]
         rows.append(row)
     summary = evaluate.summarize(rows)
     summary.update(
+        unreported_calls=sum(r["unreported_calls"] for r in rows),
+        tokens_are_lower_bound=any(r["unreported_calls"] for r in rows),
         paired=sum(r["paired"] for r in rows),
         tokens=sum(r["tokens"] for r in rows),
         miss_tokens=sum(r["tokens"] for r in rows if not r["columns_full"]),
@@ -57,6 +79,9 @@ def compare(control, candidate, dataset):
             for name, value in (("gains", True), ("losses", False))
         }
     for metric in ("tokens", "wall", "wall_median", "wall_p95"):
+        if metric == "tokens" and any(x["summary"]["tokens_are_lower_bound"] for x in (a, b)):
+            changes["tokens_pct"] = None
+            continue
         baseline = a["summary"][metric]
         changes[metric + "_pct"] = (
             round(100 * (b["summary"][metric] / baseline - 1), 2) if baseline else None
@@ -83,6 +108,7 @@ def main():
         "steps",
         "errors",
         "retries",
+        "unreported_calls",
     ]
     with args.output.with_suffix(".csv").open("w", newline="", encoding="utf-8-sig") as fp:
         writer = csv.writer(fp)

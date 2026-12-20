@@ -16,9 +16,13 @@ from data_agent_baseline.benchmark.dataset import DABenchPublicDataset
 
 
 def cost(usage):
-    if any(u[k] is None for u in usage for k in ("prompt_tokens", "completion_tokens")):
-        raise ValueError("Missing reported usage")
-    return sum(u["prompt_tokens"] + u["completion_tokens"] for u in usage)
+    return sum(
+        u[k] for u in usage for k in ("prompt_tokens", "completion_tokens") if u[k] is not None
+    )
+
+
+def missing(usage):
+    return sum(any(u[k] is None for k in ("prompt_tokens", "completion_tokens")) for u in usage)
 
 
 def analyze(task, run, dataset, budget=16):
@@ -34,6 +38,8 @@ def analyze(task, run, dataset, budget=16):
     base = len(usage) - calls
     if base != sum(not s["observation"].get("programmatic") for s in steps):
         raise ValueError(f"Unmatched call ledger for {name}")
+    if missing(usage[:base]):
+        raise ValueError(f"Missing primary usage for {name}")
     turns = sum(not s["observation"].get("programmatic") for s in steps[:budget])
     variants = dict(ablate.stages(task, trace))
     if variants["tree"]["answer"] != trace["answer"]:
@@ -45,6 +51,8 @@ def analyze(task, run, dataset, budget=16):
         "turns": len(steps),
         "extra": max(0, len(steps) - budget),
         "calls": calls,
+        "check_unreported": missing(usage[: base + min(calls, 1)]),
+        "tree_unreported": missing(usage),
         "action": log.get("selected", "original"),
         "status": log.get("status", "no_answer" if not trace["answer"] else "off"),
         "proposal": log.get("proposal", ""),
