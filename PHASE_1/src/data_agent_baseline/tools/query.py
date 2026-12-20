@@ -146,7 +146,28 @@ def query_data(task, sql: str, limit: int = 50):
                 literal = source.replace("'", "''")
                 conn.execute(f"CREATE TEMP VIEW {quoted(alias)} AS "
                              f"SELECT * FROM doc_records WHERE source='{literal}'")
-        cursor = conn.execute(sql)
+        try:
+            cursor = conn.execute(sql)
+        except duckdb.BinderException as exc:
+            if "column" not in str(exc).lower():
+                raise
+            # Only use registered relation names, never interpolate SQL from a diagnostic.
+            candidates = [s[0] for s in selected]
+            if aliases:
+                candidates = [n for n in [*aliases.values(), *sorted(DOCUMENT_TABLES)]
+                              if n.lower() in identifiers] + candidates
+            schemas = []
+            for relation in candidates[:6]:
+                try:
+                    fields = conn.table(relation).columns
+                except duckdb.Error:
+                    continue
+                schemas.append(f"{relation}({', '.join(fields)[:230]})")
+            if not schemas:
+                raise
+            raise ValueError(str(exc).splitlines()[0] + "\nBound schema: " +
+                             " | ".join(schemas)[:700] +
+                             ". Repair the referenced field on its own relation.") from exc
         columns = [item[0] for item in cursor.description]
         rows = cursor.fetchmany(limit + 1)
         return {

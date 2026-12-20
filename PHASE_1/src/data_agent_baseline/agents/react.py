@@ -17,6 +17,7 @@ from data_agent_baseline.agents.prompt import (
 from data_agent_baseline.agents.runtime import AgentRunResult, AgentRuntimeState, StepRecord
 from data_agent_baseline.agents.routing import recovery, route
 from data_agent_baseline.agents import rescue
+from data_agent_baseline.agents.guards import anchored_facts, numeric_hint, retry_hint
 from data_agent_baseline.agents.ordinal import ordinal_hint
 from data_agent_baseline.agents.intent import conflict, intent
 from data_agent_baseline.agents.submission import resolve_answer
@@ -114,6 +115,7 @@ class ReActAgent:
                 ModelMessage(role="user", content=build_observation_prompt(step.observation))
             )
         cue = recovery(state.steps, self.config.max_steps - len(state.steps))
+        cue = (cue or "") + retry_hint(state.steps)
         if cue:
             messages[-1] = ModelMessage(role="user", content=messages[-1].content + cue)
         return messages
@@ -124,6 +126,8 @@ class ReActAgent:
         state.inventory += ordinal_hint(task)
         schema = schema_fields(task)
         state.inventory += intent(task.question, state.inventory, schema)
+        state.inventory += numeric_hint(task)
+        inventory = state.inventory
         rescue_start = None
         for step_index in range(1, self.config.max_steps + 1):
             agreed = agreed_records(task.question, state.steps)
@@ -182,7 +186,8 @@ class ReActAgent:
                     observation = query_observation(observation, step_index)
                     warning = conflict(task.question, str(payload["sql"]),
                                        tool_result.content["columns"], schema)
-                    if warning:
+                    if warning and not any(s.observation.get("semantic_check") == warning
+                                           for s in state.steps):
                         observation = {"semantic_check": warning, **observation}
                 step_record = StepRecord(
                     step_index=step_index,
@@ -194,6 +199,8 @@ class ReActAgent:
                     ok=tool_result.ok,
                 )
                 state.steps.append(step_record)
+                if model_step.action == "read_doc":
+                    state.inventory = inventory + anchored_facts(task.question, state.steps)
                 if tool_result.is_terminal:
                     state.answer = tool_result.answer
                     break

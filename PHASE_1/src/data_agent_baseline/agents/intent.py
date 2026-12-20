@@ -165,7 +165,8 @@ def conflict(question, sql, columns, schema=None):
         note = f"Check comparison {check} at the requested grain. Verify any equivalent filter."
         if re.search(r"\bavg\s*\(\s*(?:\w+\.)?(?:avg|mean|average)\w*", s):
             note += (" An average of precomputed averages changes the grain and weighting. "
-                     "Check whether each returned entity already has the requested measure.")
+                     "Compare filtering individual entities to filtering groups. If the stored "
+                     "measure is at the requested grain, compare it directly before joining.")
         if "or" in used and len(re.findall(r"\bi?like\b", s)) >= 2:
             note += (" Verify each alternative name match against the requested scope. "
                      "Matching other attributes too can broaden the population.")
@@ -187,7 +188,10 @@ def conflict(question, sql, columns, schema=None):
                 "COUNT with COUNT(DISTINCT key) per group before averaging, using the "
                 "actual identifier of the counted item.")
     if (len(columns) == 1 and tokens(str(columns[0]))[-1:] == ("id",)
-            and used & {"text", "body", "content"}
+            and (used & {"text", "body", "content"} or any(
+                table.lower() in used and table.lower().removesuffix("s") in tokens(q)
+                and any(c.lower() in {"text", "body", "content"} for c in fields)
+                for table, fields in schema.items()))
             and not re.search(r"\b(id|identifier|number|count|author)\b", q)):
         return ("Verify whether the requested output is the actual text or its identifier. "
                 "If text was requested, use source_step and select its exact column.")

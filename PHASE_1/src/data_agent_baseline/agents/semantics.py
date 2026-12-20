@@ -5,7 +5,7 @@ import json
 import re
 from decimal import Decimal, InvalidOperation
 
-from data_agent_baseline.agents.enumeration import request_for_records
+from data_agent_baseline.agents.enumeration import candidate, request_for_records
 from data_agent_baseline.agents.runtime import StepRecord
 from data_agent_baseline.agents.intent import conflict, drift
 from data_agent_baseline.agents.predicates import matching_field, tokens
@@ -186,6 +186,12 @@ def review(question, payload, steps, schema=None):
     if len(rows) > 20 and len(columns) > 2:
         reasons.append("Check which fields were requested. Preserve all explicitly requested "
                        "columns. Reference a complete source_step instead of copying rows.")
+        if (request_for_records(question) and result.get("columns") == columns
+                and len(rows) != result.get("row_count") and step.action == "query_data"
+                and (key := candidate(step, question))):
+            example = {"source_step": step.step_index, "columns": [key[0]]}
+            reasons.append("For a list of identifiers only, the complete source supports "
+                           + json.dumps(example) + ". Keep any explicitly requested attributes.")
         if (request_for_records(question) and result.get("truncated") is False
                 and result.get("row_count") == len(rows) and result.get("rows") == rows
                 and result.get("columns") == columns and len(set(columns)) == len(columns)):
