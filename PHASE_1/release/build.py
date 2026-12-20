@@ -26,6 +26,10 @@ def files():
         "run.cmd",
         "configs/react_baseline.example.yaml",
         "release/smoke.py",
+        "release/compare.py",
+        "release/holdout.py",
+        "release/contrasts23.py",
+        "release/history_cost.py",
     ):
         yield Path(f), f
     for folder in ("src", "experiments"):

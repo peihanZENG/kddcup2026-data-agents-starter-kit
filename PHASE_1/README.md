@@ -1,17 +1,15 @@
-# DSAA 4032 · Phase 1 data agent (V22 experiment)
+# DSAA 4032 · Phase 1 data agent (V23-L)
 
-This branch tests recovery under the original 16-action limit. V22 inference
-was frozen at `ebbe828`. The V21 course handoff remains on
-`peihan/course-submission` at `e4e1f22`. See [the comparison](V22.md) for
-the release decision, test protocol and commands. The source checkout uses
-the uv instructions below and has 106 unit tests.
+V23-L uses inference commit `7850a19`. The ZIP includes source, experiment
+scripts, uv.lock and a portable Windows x64 Python runtime. Start in the
+extracted directory containing this README. A Git checkout has source only.
+For a checkout use the uv route below.
 
-## V21 package instructions
-
-The course ZIP contains the V21 inference source from commit `bedcbe4`, the
-evaluation tools at `bce9406`, and a portable Windows x64 runtime. Commands
-below start in the extracted directory containing this README. The GitHub
-checkout has source only. For that checkout use the uv route below.
+The agent keeps V22's 16-action loop and checks a named period measure against
+the projection of complete SQL tuples. A unique mapping of columns and a
+multiset match are required. This last check uses no additional model calls.
+The wider recovery and independent verification experiments are isolated on
+the GitHub branch `peihan/v23-verifier`. They are disabled in this package.
 
 ## 1. Start the environment
 
@@ -31,7 +29,7 @@ $env:PYTHONUTF8 = "1"
 
 The smoke test serves two scripted responses locally and checks that a temporary
 CSV sums to 13 through the actual CLI and task worker. It does not test Qwen accuracy.
-The unit suite contains 94 tests. SHA256SUMS covers the files supplied in the ZIP.
+The unit suite contains 110 tests. SHA256SUMS covers the files supplied in the ZIP.
 
 **Alternative using uv with internet access** (e.g. Linux x86-64, or a Git checkout).
 Install uv, then use the commands below in a POSIX shell. The dependency specification
@@ -124,10 +122,34 @@ inaccessible to the model worker.
 .\runtime\python.exe experiments/evaluate.py artifacts/runs/contrast --dataset artifacts/contrast_v1
 ```
 
+Run two additional sets of synthetic pairs with the same workflow.
+The script arguments below name new, empty dataset directories.
+
+```powershell
+.\runtime\python.exe release/holdout.py artifacts/holdout_v22
+.\runtime\python.exe release/contrasts23.py artifacts/contrasts23
+```
+
+Pass their input subdirectories to run_dev.py using separate run IDs and
+their dataset roots to evaluate.py. To compare the projection with V22
+on the same actions, run experiments/ablate.py on a sealed run under each
+source revision with the matching src directory on PYTHONPATH. Use
+--require-same only with the original revision. Compare the percentage
+stage with the archived output. The other release tools support these checks.
+
+```powershell
+.\runtime\python.exe release/history_cost.py artifacts/runs/replica data/public/input
+.\runtime\python.exe release/compare.py artifacts/runs/control artifacts/runs/replica data/public artifacts/comparison.json
+```
+
+The comparison requires a second sealed run called control, e.g. a run
+produced by V22 with the same public dataset. The history measurement holds
+actions fixed and reports characters, not service token counts.
+
 ## Provenance
 
 Based on the [HKUSTDial Phase 1 starter kit](https://github.com/HKUSTDial/kddcup2026-data-agents-starter-kit/tree/069ee5b/PHASE_1).
-V21 adds source discovery, DuckDB federation, document views, compact history,
+The agent combines source discovery, DuckDB federation, document views, compact history,
 schema-based checks and evidence-backed projections. It runs one task at a time
 under the default course config. The ZIP excludes course data, historical runs,
 personal configuration and the separately submitted report. Runtime licenses
